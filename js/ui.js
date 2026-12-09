@@ -3,8 +3,31 @@
  * 6. MENU & GUIDE RENDERING
  * ============================================================
  */
+function syncAudioButtonsUI() {
+  const setBtn = (id, isOn) => {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle('off', !isOn);
+  };
+  setBtn('btn-sfx', save.sfx);
+  setBtn('btn-game-sfx', save.sfx);
+  setBtn('btn-music', save.music);
+  setBtn('btn-haptic', save.haptic);
+
+  const setPauseToggle = (id, isOn, onLabel, offLabel) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.classList.toggle('off', !isOn);
+    const st = el.querySelector('.pause-audio-state');
+    if (st) st.textContent = isOn ? onLabel : offLabel;
+  };
+  setPauseToggle('btn-pause-sfx', save.sfx, 'ВКЛ', 'ВЫКЛ');
+  setPauseToggle('btn-pause-music', save.music, 'ВКЛ', 'ВЫКЛ');
+  setPauseToggle('btn-pause-haptic', save.haptic, 'ВКЛ', 'ВЫКЛ');
+}
+
 function initStaticUI() {
   document.getElementById('menu-avatar').innerHTML = BASE_SVGS.shiba;
+  document.querySelectorAll('.coin-slot-svg').forEach(el => { el.innerHTML = COIN_SVG; });
   ['marker-s1', 'marker-s2', 'marker-s3'].forEach(id => {
     document.getElementById(id).innerHTML = STAR_SVG;
   });
@@ -36,10 +59,8 @@ function updateMenuUI() {
   document.getElementById('stat-stars').textContent = `${totalStars} / 90`;
   document.getElementById('stat-best').textContent = save.bestScore.toLocaleString('ru-RU');
 
-  document.getElementById('btn-sfx').classList.toggle('off', !save.sfx);
-  document.getElementById('btn-game-sfx').classList.toggle('off', !save.sfx);
-  document.getElementById('btn-music').classList.toggle('off', !save.music);
-  document.getElementById('btn-haptic').classList.toggle('off', !save.haptic);
+  syncAudioButtonsUI();
+  if (typeof updateEconomyUI === 'function') updateEconomyUI();
 
   const unlockBtn = document.getElementById('btn-unlock-all');
   unlockBtn.classList.toggle('active', save.testUnlockAll);
@@ -181,7 +202,10 @@ function getGoalMeta(gKey) {
 
 function openPauseModal() {
   if (!game.isPlaying) return;
+  if (typeof cancelActiveBooster === 'function') cancelActiveBooster();
   reconcileLockGoals();
+  syncAudioButtonsUI();
+  if (typeof updateEconomyUI === 'function') updateEconomyUI();
   const cfg = game.levelCfg;
   document.getElementById('pause-title').textContent = `Уровень ${cfg.id}`;
   document.getElementById('pause-sub').textContent = cfg.name;

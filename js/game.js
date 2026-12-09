@@ -26,7 +26,9 @@ const game = {
   hintTimer: null,
   hintPair: null,
   dragStart: null,
-  toastTimer: null
+  toastTimer: null,
+  activeBooster: null,
+  pawPick: null
 };
 
 const screenMenu = document.getElementById('screen-menu');
@@ -87,6 +89,8 @@ function renderTileInnerHTML(tile) {
     html = `<div class="rocket-stripe-h"></div><span class="rocket-arrow left">◀</span><span class="rocket-arrow right">▶</span>${EVOLVED_SVGS[tile.breed]}`;
   } else if (tile.special === 'bomb') {
     html = `${EVOLVED_SVGS[tile.breed]}<div class="bomb-badge">💥</div>`;
+  } else if (tile.special === 'seeker') {
+    html = `${EVOLVED_SVGS[tile.breed]}<div class="seeker-badge">🎯</div>`;
   } else {
     html = BASE_SVGS[tile.breed];
   }
@@ -217,7 +221,8 @@ function buildLevelBoard() {
       } while (
         tries < 30 && (
           (c >= 2 && game.grid[r][c - 1]?.breed === breed && game.grid[r][c - 2]?.breed === breed) ||
-          (r >= 2 && game.grid[r - 1]?.[c]?.breed === breed && game.grid[r - 2]?.[c]?.breed === breed)
+          (r >= 2 && game.grid[r - 1]?.[c]?.breed === breed && game.grid[r - 2]?.[c]?.breed === breed) ||
+          (r >= 1 && c >= 1 && game.grid[r - 1]?.[c]?.breed === breed && game.grid[r][c - 1]?.breed === breed && game.grid[r - 1]?.[c - 1]?.breed === breed)
         )
       );
 
@@ -275,10 +280,154 @@ function updateHUD() {
  * ============================================================
  */
 function shakeBoard() { boardFrame.classList.add('shake'); setTimeout(() => boardFrame.classList.remove('shake'), 150); }
-function vfxLaserV(col) { const d = document.createElement('div'); d.className = 'laser-v'; d.style.left = `${(col / GRID_SIZE) * 100}%`; fxLayer.appendChild(d); setTimeout(() => d.remove(), 420); }
-function vfxLaserH(row) { const d = document.createElement('div'); d.className = 'laser-h'; d.style.top = `${(row / GRID_SIZE) * 100}%`; fxLayer.appendChild(d); setTimeout(() => d.remove(), 420); }
-function vfxBombWave(r, c) { const d = document.createElement('div'); d.className = 'bomb-wave'; d.style.left = `${((c + 0.5) / GRID_SIZE) * 100}%`; d.style.top = `${((r + 0.5) / GRID_SIZE) * 100}%`; fxLayer.appendChild(d); setTimeout(() => d.remove(), 460); }
-function vfxRainbowWave() { const d = document.createElement('div'); d.className = 'rainbow-wave'; fxLayer.appendChild(d); setTimeout(() => d.remove(), 680); }
+function vfxLaserV(col) { const d = document.createElement('div'); d.className = 'laser-v'; d.style.left = `${(col / GRID_SIZE) * 100}%`; fxLayer.appendChild(d); setTimeout(() => d.remove(), 580); }
+function vfxLaserH(row) { const d = document.createElement('div'); d.className = 'laser-h'; d.style.top = `${(row / GRID_SIZE) * 100}%`; fxLayer.appendChild(d); setTimeout(() => d.remove(), 580); }
+function vfxBombWave(r, c) { const d = document.createElement('div'); d.className = 'bomb-wave'; d.style.left = `${((c + 0.5) / GRID_SIZE) * 100}%`; d.style.top = `${((r + 0.5) / GRID_SIZE) * 100}%`; fxLayer.appendChild(d); setTimeout(() => d.remove(), 620); }
+function vfxRainbowWave() { const d = document.createElement('div'); d.className = 'rainbow-wave'; fxLayer.appendChild(d); setTimeout(() => d.remove(), 820); }
+
+function vfxBiteChomp(r, c) {
+  const wrap = document.createElement('div');
+  wrap.className = 'bite-chomp';
+  wrap.style.left = `${((c + 0.5) / GRID_SIZE) * 100}%`;
+  wrap.style.top = `${((r + 0.5) / GRID_SIZE) * 100}%`;
+  wrap.innerHTML = `
+    <svg class="jaw-top" viewBox="0 0 80 42" aria-hidden="true">
+      <path d="M6 10 Q40 -2 74 10 L70 22 L62 15 L55 34 L46 18 L40 28 L34 18 L25 34 L18 15 L10 22 Z" fill="#ffffff" stroke="#1e293b" stroke-width="3" stroke-linejoin="round"/>
+    </svg>
+    <svg class="jaw-bot" viewBox="0 0 80 42" aria-hidden="true">
+      <path d="M10 32 Q40 44 70 32 L66 20 L58 27 L52 10 L44 24 L40 16 L36 24 L28 10 L22 27 L14 20 Z" fill="#ffffff" stroke="#1e293b" stroke-width="3" stroke-linejoin="round"/>
+    </svg>`;
+  fxLayer.appendChild(wrap);
+  spawnEvoCallout(r, c, 'КУСЬ! 💥');
+  spawnParticles(r, c, '#ffffff', 10);
+  setTimeout(() => wrap.remove(), 460);
+}
+
+function vfxSeekerSearch(fromR, fromC, toR, toC, breed, payloadIcon = null) {
+  const startX = ((fromC + 0.5) / GRID_SIZE) * 100;
+  const startY = ((fromR + 0.5) / GRID_SIZE) * 100;
+  const endX = ((toC + 0.5) / GRID_SIZE) * 100;
+  const endY = ((toR + 0.5) / GRID_SIZE) * 100;
+
+  const sniffPhrases = ['Нюх-нюх! 🔍', 'Чую цель! 👃', 'Взял след! 🐾'];
+  const phrase = sniffPhrases[Math.floor(Math.random() * sniffPhrases.length)];
+
+  const runner = document.createElement('div');
+  runner.className = 'seeker-runner sniffing';
+  runner.style.left = `${startX}%`;
+  runner.style.top = `${startY}%`;
+
+  const dogMarkup = (breed && EVOLVED_SVGS[breed]) ? EVOLVED_SVGS[breed] : '<span style="font-size:20px">🐶</span>';
+  const badgeIcon = payloadIcon || '🔍';
+  const bubblePosClass = fromR === 0 ? 'below' : '';
+
+  runner.innerHTML = `
+    <div class="seeker-bubble ${bubblePosClass}">${phrase}</div>
+    <div class="seeker-body">
+      ${dogMarkup}
+      <span class="seeker-tool">${badgeIcon}</span>
+    </div>`;
+  fxLayer.appendChild(runner);
+
+  audio.sfxSniff();
+
+  const dx = endX - startX;
+  const dy = endY - startY;
+  const dist = Math.hypot(dx, dy) || 1;
+  const side = Math.random() < 0.5 ? 1 : -1;
+  const arcAmp = Math.min(14, dist * 0.28);
+  const perpX = (-dy / dist) * arcAmp * side;
+  const perpY = (dx / dist) * arcAmp * side;
+  const angleDeg = Math.atan2(dy, dx) * (180 / Math.PI) + 90;
+
+  const dropPaw = (px, py, rot) => {
+    const paw = document.createElement('div');
+    paw.className = 'seeker-paw';
+    paw.textContent = '🐾';
+    paw.style.left = `${px}%`;
+    paw.style.top = `${py}%`;
+    paw.style.setProperty('--paw-rot', `${rot}deg`);
+    fxLayer.appendChild(paw);
+    setTimeout(() => paw.remove(), 700);
+  };
+
+  // Фаза 2: Бег по дуге со следами лапок
+  setTimeout(() => {
+    runner.classList.remove('sniffing');
+    runner.classList.add('running');
+    const bubble = runner.querySelector('.seeker-bubble');
+    if (bubble) bubble.classList.add('hide');
+    audio.sfxSeeker();
+
+    const steps = [0.28, 0.58, 0.84, 1.0];
+    steps.forEach((t, idx) => {
+      setTimeout(() => {
+        const arc = Math.sin(t * Math.PI);
+        const zig = idx % 2 === 0 ? 1 : -0.55;
+        const nx = startX + dx * t + perpX * arc * zig;
+        const ny = startY + dy * t + perpY * arc * zig;
+        dropPaw(nx, ny, angleDeg + (idx % 2 === 0 ? -12 : 12));
+        runner.style.left = `${t === 1 ? endX : nx}%`;
+        runner.style.top = `${t === 1 ? endY : ny}%`;
+      }, idx * 90);
+    });
+  }, 230);
+
+  // Фаза 3: Прыжок на цель «ГАВ!»
+  setTimeout(() => {
+    runner.classList.remove('running');
+    runner.classList.add('pounce');
+    audio.sfxBark();
+
+    const ring = document.createElement('div');
+    ring.className = 'seeker-target-ring';
+    ring.style.left = `${endX}%`;
+    ring.style.top = `${endY}%`;
+    fxLayer.appendChild(ring);
+    setTimeout(() => ring.remove(), 460);
+
+    spawnParticles(toR, toC, '#38bdf8', 12);
+    spawnEvoCallout(toR, toC, 'ГАВ! 🎯');
+  }, 610);
+
+  setTimeout(() => runner.remove(), 860);
+}
+
+function pickSeekerTargets(count = 1, excludeKeys = new Set()) {
+  const buckets = [[], [], [], [], []];
+  const goals = game.levelCfg.goals;
+  const needBreed = (b) => b && goals[b] !== undefined && (game.progress[b] || 0) < goals[b];
+  const needLeash = goals.leashes !== undefined && (game.progress.leashes || 0) < goals.leashes;
+  const needCollar = goals.collars !== undefined && (game.progress.collars || 0) < goals.collars;
+
+  for (let r = 0; r < GRID_SIZE; r++) {
+    for (let c = 0; c < GRID_SIZE; c++) {
+      const k = keyOf(r, c);
+      if (excludeKeys.has(k) || isVoid(r, c)) continue;
+      const t = game.grid[r][c];
+      if (!t || t.isPoop) continue;
+
+      if (r > 0 && game.grid[r - 1]?.[c]?.isPoop) buckets[0].push({ r, c });
+      else if (t.lockLevel === 2) buckets[needLeash ? 1 : 2].push({ r, c });
+      else if (t.lockLevel === 1) buckets[needCollar ? 1 : 2].push({ r, c });
+      else if (needBreed(t.breed)) buckets[3].push({ r, c });
+      else buckets[4].push({ r, c });
+    }
+  }
+
+  const chosen = [];
+  for (const list of buckets) {
+    for (let i = list.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [list[i], list[j]] = [list[j], list[i]];
+    }
+    for (const pt of list) {
+      if (chosen.length >= count) return chosen;
+      chosen.push(pt);
+    }
+  }
+  return chosen;
+}
 
 function spawnScorePopup(r, c, text) {
   const d = document.createElement('div');
@@ -286,7 +435,7 @@ function spawnScorePopup(r, c, text) {
   d.style.left = `${((c + 0.5) / GRID_SIZE) * 100}%`;
   d.style.top = `${((r + 0.5) / GRID_SIZE) * 100}%`;
   fxLayer.appendChild(d);
-  setTimeout(() => d.remove(), 740);
+  setTimeout(() => d.remove(), 960);
 }
 
 function spawnEvoCallout(r, c, text) {
@@ -364,6 +513,29 @@ function findMatchClusters() {
       r = end;
     }
   }
+// Квадраты 2×2 (4 одинаковые собаки в кубик)
+  for (let r = 0; r < GRID_SIZE - 1; r++) {
+    for (let c = 0; c < GRID_SIZE - 1; c++) {
+      const t0 = game.grid[r][c];
+      if (!t0 || !t0.breed || t0.isPoop) continue;
+      const b = t0.breed;
+      const t1 = game.grid[r][c + 1];
+      const t2 = game.grid[r + 1][c];
+      const t3 = game.grid[r + 1][c + 1];
+      if (
+        t1 && !t1.isPoop && t1.breed === b &&
+        t2 && !t2.isPoop && t2.breed === b &&
+        t3 && !t3.isPoop && t3.breed === b
+      ) {
+        runs.push({
+          dir: 'sq',
+          breed: b,
+          cells: [{ r, c }, { r, c: c + 1 }, { r: r + 1, c }, { r: r + 1, c: c + 1 }],
+          len: 4
+        });
+      }
+    }
+  }
 
   const clusters = [];
   const visited = new Array(runs.length).fill(false);
@@ -397,17 +569,19 @@ async function resolveClusters(clusters, combo, swapFrom = null, swapTo = null) 
   const activationQueue = [];
 
   for (const cluster of clusters) {
-    const hasLen5 = cluster.runs.some(run => run.len >= 5);
+const hasLen5 = cluster.runs.some(run => run.dir !== 'sq' && run.len >= 5);
     const hRuns = cluster.runs.filter(run => run.dir === 'h');
     const vRuns = cluster.runs.filter(run => run.dir === 'v');
+    const hasSquare = cluster.runs.some(run => run.dir === 'sq');
     const hasH = hRuns.length > 0, hasV = vRuns.length > 0;
 
     let spawnSpec = null;
     if (hasLen5) spawnSpec = { breed: null, special: 'universal' };
     else if (hasH && hasV) spawnSpec = { breed: cluster.breed, special: 'bomb' };
-    else if (vRuns.some(run => run.len === 4)) spawnSpec = { breed: cluster.breed, special: 'v_rocket' };
-    else if (hRuns.some(run => run.len === 4)) spawnSpec = { breed: cluster.breed, special: 'h_rocket' };
-
+    else if (vRuns.some(run => run.len === 4)) spawnSpec = { breed: cluster.breed, special: 'h_rocket' };
+    else if (hRuns.some(run => run.len === 4)) spawnSpec = { breed: cluster.breed, special: 'v_rocket' };
+    else if (hasSquare) spawnSpec = { breed: cluster.breed, special: 'seeker' };
+    
     if (spawnSpec) {
       let chosen = null;
       if (swapTo && cluster.cellMap.has(keyOf(swapTo.r, swapTo.c)) && !game.grid[swapTo.r][swapTo.c]?.lockLevel) chosen = swapTo;
@@ -425,9 +599,9 @@ async function resolveClusters(clusters, combo, swapFrom = null, swapTo = null) 
     for (const pt of cluster.cells) {
       const k = keyOf(pt.r, pt.c);
       const existing = game.grid[pt.r][pt.c];
-      if (existing && existing.special && existing.special !== 'universal' && existing.lockLevel === 0) {
-        activationQueue.push({ r: pt.r, c: pt.c, special: existing.special });
-      }
+if (existing && existing.special && existing.special !== 'universal' && existing.lockLevel === 0) {
+        activationQueue.push({ r: pt.r, c: pt.c, special: existing.special, breed: existing.breed });
+      }      
       toHit.add(k);
     }
   }
@@ -453,60 +627,86 @@ async function resolveClusters(clusters, combo, swapFrom = null, swapTo = null) 
         setTimeout(() => tile.el?.classList.remove('just-spawned'), 460);
       }
       spawnParticles(sp.r, sp.c, '#facc15', 10);
-      const suffix = sp.special === 'v_rocket' ? ' ▲▼' : sp.special === 'h_rocket' ? ' ◀▶' : sp.special === 'bomb' ? ' 💥' : '';
-      const calloutText = sp.special === 'universal' ? 'РАДУЖНАЯ КОСТОЧКА! 🌈' : `${BREED_INFO[sp.breed].callout}${suffix}`;
+      const suffix = sp.special === 'v_rocket' ? ' ▲▼' : sp.special === 'h_rocket' ? ' ◀▶' : sp.special === 'bomb' ? ' 💥' : sp.special === 'seeker' ? ' 🎯' : '';      const calloutText = sp.special === 'universal' ? 'РАДУЖНАЯ КОСТОЧКА! 🌈' : `${BREED_INFO[sp.breed].callout}${suffix}`;
       spawnEvoCallout(sp.r, sp.c, calloutText);
     }
     reconcileLockGoals();
     updateHUD();
+    trackQuestProgress('alphas_created', spawnsMap.size);
     audio.sfxEvolve();
     haptic('medium');
     const firstAlpha = Array.from(spawnsMap.values())[0];
     if (firstAlpha && !save.seenTips.alpha_first) {
       setTimeout(() => enqueueTutorial('alpha_first', () => getGridCellRect(firstAlpha.r, firstAlpha.c)), 220);
     }
-    await sleep(170);
+    await sleep(200);
   }
 }
 
 async function expandActivationQueue(activationQueue, toHit, protectedSpawnsMap = new Map()) {
   const triggered = new Set();
-  while (activationQueue.length > 0) {
-    const item = activationQueue.shift();
-    const k = keyOf(item.r, item.c);
-    if (triggered.has(k)) continue;
-    triggered.add(k);
 
-    const affected = [];
-    if (item.special === 'v_rocket') {
-      audio.sfxRocket(); vfxLaserV(item.c); shakeBoard();
-      for (let r = 0; r < GRID_SIZE; r++) affected.push({ r, c: item.c });
-    } else if (item.special === 'h_rocket') {
-      audio.sfxRocket(); vfxLaserH(item.r); shakeBoard();
-      for (let c = 0; c < GRID_SIZE; c++) affected.push({ r: item.r, c });
-    } else if (item.special === 'bomb') {
-      audio.sfxBomb(); vfxBombWave(item.r, item.c); shakeBoard();
-      for (let dr = -1; dr <= 1; dr++) {
-        for (let dc = -1; dc <= 1; dc++) {
+  while (activationQueue.length > 0) {
+    const wave = activationQueue.splice(0, activationQueue.length);
+    let waveDelay = 0;
+
+    for (const item of wave) {
+      const k = keyOf(item.r, item.c);
+      if (triggered.has(k)) continue;
+      triggered.add(k);
+
+      const affected = [];
+      if (item.special === 'v_rocket') {
+        audio.sfxRocket(); vfxLaserV(item.c); shakeBoard();
+        waveDelay = Math.max(waveDelay, 190);
+        for (let r = 0; r < GRID_SIZE; r++) affected.push({ r, c: item.c });
+      } else if (item.special === 'h_rocket') {
+        audio.sfxRocket(); vfxLaserH(item.r); shakeBoard();
+        waveDelay = Math.max(waveDelay, 190);
+        for (let c = 0; c < GRID_SIZE; c++) affected.push({ r: item.r, c });
+      } else if (item.special === 'bomb') {
+        audio.sfxBomb(); vfxBombWave(item.r, item.c); shakeBoard();
+        waveDelay = Math.max(waveDelay, 210);
+        for (let dr = -1; dr <= 1; dr++) {
+          for (let dc = -1; dc <= 1; dc++) {
+            const nr = item.r + dr, nc = item.c + dc;
+            if (nr >= 0 && nr < GRID_SIZE && nc >= 0 && nc < GRID_SIZE) affected.push({ r: nr, c: nc });
+          }
+        }
+      } else if (item.special === 'seeker') {
+        shakeBoard();
+        for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
           const nr = item.r + dr, nc = item.c + dc;
-          if (nr >= 0 && nr < GRID_SIZE && nc >= 0 && nc < GRID_SIZE) affected.push({ r: nr, c: nc });
+          if (!isVoid(nr, nc)) affected.push({ r: nr, c: nc });
+        }
+        const exclude = new Set([...toHit, ...triggered]);
+        for (const pt of affected) exclude.add(keyOf(pt.r, pt.c));
+        const targets = pickSeekerTargets(1, exclude);
+        if (targets.length > 0) {
+          const tgt = targets[0];
+          vfxSeekerSearch(item.r, item.c, tgt.r, tgt.c, item.breed);
+          waveDelay = Math.max(waveDelay, 650);
+          affected.push(tgt);
+        } else {
+          audio.sfxSeeker();
+          waveDelay = Math.max(waveDelay, 240);
+        }
+      }
+
+      for (const pt of affected) {
+        const pk = keyOf(pt.r, pt.c);
+        if (protectedSpawnsMap.has(pk) || isVoid(pt.r, pt.c)) continue;
+        toHit.add(pk);
+        const cell = game.grid[pt.r][pt.c];
+        if (cell && !cell.isPoop && cell.lockLevel === 0 && cell.special && cell.special !== 'universal' && !triggered.has(pk)) {
+          activationQueue.push({ r: pt.r, c: pt.c, special: cell.special, breed: cell.breed });
         }
       }
     }
 
-    for (const pt of affected) {
-      const pk = keyOf(pt.r, pt.c);
-      if (protectedSpawnsMap.has(pk) || isVoid(pt.r, pt.c)) continue;
-      toHit.add(pk);
-      const cell = game.grid[pt.r][pt.c];
-      if (cell && !cell.isPoop && cell.lockLevel === 0 && cell.special && cell.special !== 'universal' && !triggered.has(pk)) {
-        activationQueue.push({ r: pt.r, c: pt.c, special: cell.special });
-      }
-    }
+    if (waveDelay > 0) await sleep(waveDelay);
   }
-}
-
-/**
+}/**
  * Applies 1 hit to every tile in coordSet:
  * - Poop tiles are IMMUNE to destruction!
  * - Locked tiles (Leash 2 -> Collar 1 -> Free 0) lose 1 lock layer without destroying the dog inside!
@@ -549,12 +749,16 @@ async function hitCoordinatesSet(coordSet, combo = 1) {
       game.score += 60;
       updateTileVisual(t, true);
     }
+    trackQuestProgress('locks_broken', damagedLocks.length);
   }
 
   // 2. Pop unlocked tiles
+ // 2. Pop unlocked tiles
   if (toPop.length > 0) {
+    for (const t of toPop) if (t.el) t.el.classList.add('matching');
     audio.sfxMatch(combo);
     haptic(combo >= 2 || toPop.length >= 5 ? 'medium' : 'light');
+    await sleep(90);
 
     const ptsPerTile = 35 * combo;
     let totalPts = 0, sumR = 0, sumC = 0;
@@ -564,12 +768,16 @@ async function hitCoordinatesSet(coordSet, combo = 1) {
       if (t.breed) {
         game.progress[t.breed] = (game.progress[t.breed] || 0) + 1;
       }
-      if (t.el) t.el.classList.add('popping');
-      spawnParticles(t.r, t.c, t.breed ? BREED_INFO[t.breed].particle : '#facc15', 6);
+      if (t.el) {
+        t.el.classList.remove('matching');
+        t.el.classList.add('popping');
+      }
+      spawnParticles(t.r, t.c, t.breed ? BREED_INFO[t.breed].particle : '#facc15', 7);
       game.grid[t.r][t.c] = null;
     }
     game.score += totalPts;
     spawnScorePopup(sumR / toPop.length, sumC / toPop.length, `+${totalPts}`);
+    trackQuestProgress('dogs_collected', toPop.length);
   }
 
   reconcileLockGoals();
@@ -585,6 +793,7 @@ async function hitCoordinatesSet(coordSet, combo = 1) {
  */
 async function handleSpecialComboSwap(t1, t2, destPos) {
   const s1 = t1.special, s2 = t2.special;
+  trackQuestProgress('combos_made', 1);
 
   // 1. Universal + Universal -> Rainbow Shockwave clears entire board (1 dmg to every lock!)
   if (s1 === 'universal' && s2 === 'universal') {
@@ -636,7 +845,7 @@ async function handleSpecialComboSwap(t1, t2, destPos) {
           cell.special = targetSpecial;
           updateTileVisual(cell, true);
           cell.el.classList.add('transform-glow');
-          transformed.push({ r, c, special: targetSpecial });
+          transformed.push({ r, c, special: targetSpecial, breed: cell.breed });
         }
       }
     }
@@ -644,8 +853,10 @@ async function handleSpecialComboSwap(t1, t2, destPos) {
     const bMeta = BREED_INFO[targetBreed];
     showToast(targetSpecial === 'bomb'
       ? `ВСЕ → ${bMeta.plural} (БОМБЫ 3×3 💥)!`
-      : `ВСЕ → ${bMeta.plural} (РАКЕТЫ ${targetSpecial === 'v_rocket' ? '▲▼' : '◀▶'})!`, 1900);
-    await sleep(360);
+      : targetSpecial === 'seeker'
+        ? `ВСЕ → ${bMeta.plural} (ИЩЕЙКИ 🎯)!`
+        : `ВСЕ → ${bMeta.plural} (РАКЕТЫ ${targetSpecial === 'v_rocket' ? '▲▼' : '◀▶'})!`, 1900);
+    await sleep(380);
 
     const toHit = new Set();
     const actQueue = [];
@@ -718,6 +929,50 @@ async function handleSpecialComboSwap(t1, t2, destPos) {
     await expandActivationQueue(actQueue, toHit);
     await hitCoordinatesSet(toHit, 3);
   }
+  // 6. Seeker + Seeker -> 3 самонаводящиеся ищейки
+  if (s1 === 'seeker' && s2 === 'seeker') {
+    haptic('heavy'); shakeBoard();
+    showToast('🎯 ТРОЙНАЯ ИЩЕЙКА!', 1700);
+    const toHit = new Set([keyOf(t1.r, t1.c), keyOf(t2.r, t2.c)]);
+    for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+      if (!isVoid(destPos.r + dr, destPos.c + dc)) toHit.add(keyOf(destPos.r + dr, destPos.c + dc));
+    }
+    const targets = pickSeekerTargets(3, toHit);
+    const actQueue = [];
+    targets.forEach((tgt, idx) => {
+      setTimeout(() => vfxSeekerSearch(destPos.r, destPos.c, tgt.r, tgt.c, idx % 2 === 0 ? t1.breed : t2.breed), idx * 90);
+      toHit.add(keyOf(tgt.r, tgt.c));
+      const cell = game.grid[tgt.r][tgt.c];
+      if (cell && !cell.isPoop && cell.lockLevel === 0 && cell.special && cell.special !== 'universal') {
+        actQueue.push({ r: tgt.r, c: tgt.c, special: cell.special, breed: cell.breed });
+      }
+    });
+    if (targets.length > 0) await sleep(670 + (targets.length - 1) * 70);
+    await expandActivationQueue(actQueue, toHit);
+    await hitCoordinatesSet(toHit, 3);
+    return;
+  }
+
+  // 7. Seeker + Rocket / Bomb -> доставка ракеты или бомбы прямо в цель
+  if (s1 === 'seeker' || s2 === 'seeker') {
+    const seekerTile = s1 === 'seeker' ? t1 : t2;
+    const payload = s1 === 'seeker' ? s2 : s1;
+    const payloadIcon = payload === 'bomb' ? '💥' : (payload === 'v_rocket' ? '▲▼' : '◀▶');
+    haptic('heavy'); shakeBoard();
+    showToast(payload === 'bomb' ? '🎯💥 ИЩЕЙКА + БОМБА В ЦЕЛЬ!' : '🎯🚀 ИЩЕЙКА + РАКЕТА В ЦЕЛЬ!', 1800);
+    const toHit = new Set([keyOf(t1.r, t1.c), keyOf(t2.r, t2.c)]);
+    const targets = pickSeekerTargets(1, toHit);
+    const actQueue = [];
+    if (targets.length > 0) {
+      const tgt = targets[0];
+      vfxSeekerSearch(destPos.r, destPos.c, tgt.r, tgt.c, seekerTile.breed, payloadIcon);
+      await sleep(650);
+      toHit.add(keyOf(tgt.r, tgt.c));
+      actQueue.push({ r: tgt.r, c: tgt.c, special: payload, breed: seekerTile.breed });
+    }
+    await expandActivationQueue(actQueue, toHit);
+    await hitCoordinatesSet(toHit, 3);
+  }
 }
 
 async function activateSingleSpecial(r, c) {
@@ -728,8 +983,7 @@ async function activateSingleSpecial(r, c) {
   try {
     game.movesLeft--; updateHUD();
     const toHit = new Set([keyOf(r, c)]);
-    await expandActivationQueue([{ r, c, special: tile.special }], toHit);
-    await hitCoordinatesSet(toHit, 2);
+    await expandActivationQueue([{ r, c, special: tile.special, breed: tile.breed }], toHit);    await hitCoordinatesSet(toHit, 2);
     await runGravityAndCascades(2);
     await postMoveChecks();
   } finally {
@@ -845,7 +1099,7 @@ async function applyGravityAndRefill() {
     if (!stepMoved) break;
   }
 
-  if (anyMoved) await sleep(230);
+  if (anyMoved) await sleep(240);
 }
 
 function countPoopsOnBoard() {
@@ -871,6 +1125,7 @@ async function checkAndCollectPoops() {
 
       game.progress.poops = (game.progress.poops || 0) + 1;
       game.score += 250;
+      trackQuestProgress('poops_cleaned', 1);
       updateHUD();
       playScoopIntoBagAnimation(c);
       await sleep(420);
@@ -888,6 +1143,7 @@ async function runGravityAndCascades(startCombo) {
 
     const clusters = findMatchClusters();
     if (clusters.length === 0) break;
+    await sleep(75);
     await resolveClusters(clusters, combo, null, null);
     combo++;
   }
@@ -911,7 +1167,6 @@ async function performSwap(r1, c1, r2, c2) {
   const t1 = game.grid[r1]?.[c1], t2 = game.grid[r2]?.[c2];
   if (!t1 || !t2) return;
 
-  // Locked tiles (Collar / Leash) CANNOT be moved by the player!
   if (t1.lockLevel > 0 || t2.lockLevel > 0) {
     audio.sfxInvalid(); haptic('error');
     showToast('Сначала сними ошейник/поводок!', 1100);
@@ -923,9 +1178,9 @@ async function performSwap(r1, c1, r2, c2) {
   try {
     audio.sfxSwap(); haptic('light');
     swapInGrid(t1, t2);
-    await sleep(210);
+    await sleep(220);
 
-    // Special + Special or Universal + Dog (not Poop)
+    // 1. Комбо двух спецфишек или Радужной косточки с любым псом
     const canSpecialCombo =
       !t1.isPoop && !t2.isPoop &&
       (t1.special === 'universal' || t2.special === 'universal' || (t1.special && t2.special));
@@ -938,11 +1193,33 @@ async function performSwap(r1, c1, r2, c2) {
       return;
     }
 
+    // 2. Свайп одной спецфишки (луч / бомба / ищейка) с любым соседним псом — меняются местами и спецфишка срабатывает!
+    const singleSpecial =
+      (t1.special && t1.special !== 'universal') ? t1 :
+      (t2.special && t2.special !== 'universal') ? t2 : null;
+
+    if (singleSpecial) {
+      game.movesLeft--; updateHUD();
+      const toHit = new Set([keyOf(singleSpecial.r, singleSpecial.c)]);
+      await expandActivationQueue([{
+        r: singleSpecial.r,
+        c: singleSpecial.c,
+        special: singleSpecial.special,
+        breed: singleSpecial.breed
+      }], toHit);
+      await hitCoordinatesSet(toHit, 2);
+      await runGravityAndCascades(2);
+      await postMoveChecks();
+      return;
+    }
+
+    // 3. Обычное совпадение 3+ или 2×2
     const clusters = findMatchClusters();
     if (clusters.length === 0) {
       audio.sfxInvalid(); haptic('error');
+      await sleep(40);
       swapInGrid(t1, t2);
-      await sleep(210);
+      await sleep(200);
       return;
     }
 
@@ -967,7 +1244,8 @@ function findFirstValidMove() {
         if (isVoid(nr, nc)) continue;
         const t2 = game.grid[nr][nc];
         if (!t2 || t2.lockLevel > 0) continue;
-        if (!t1.isPoop && !t2.isPoop && (t1.special === 'universal' || t2.special === 'universal' || (t1.special && t2.special))) {
+        // Любая спецфишка рядом с любым псом — всегда рабочий ход
+        if (!t1.isPoop && !t2.isPoop && (t1.special || t2.special)) {
           return [{ r, c }, { r: nr, c: nc }];
         }
         game.grid[r][c] = t2; game.grid[nr][nc] = t1;
@@ -1163,7 +1441,7 @@ async function postMoveChecks() {
  * ============================================================
  */
 async function handleVictory() {
-  game.isPlaying = false; clearHint();
+  game.isPlaying = false; clearHint(); cancelActiveBooster();
   const moveBonus = game.movesLeft * 50;
   game.score += moveBonus; updateHUD();
 
@@ -1172,10 +1450,15 @@ async function handleVictory() {
   if (game.score >= cfg.stars[2]) stars = 3;
   else if (game.score >= cfg.stars[1]) stars = 2;
 
-  if (stars > (save.stars[cfg.id] || 0)) save.stars[cfg.id] = stars;
+  const prevStars = save.stars[cfg.id] || 0;
+  if (stars > prevStars) save.stars[cfg.id] = stars;
   if (game.score > save.bestScore) save.bestScore = game.score;
   if (cfg.id < 30 && save.maxUnlocked < cfg.id + 1) save.maxUnlocked = cfg.id + 1;
   persistSave();
+
+  const coinsEarned = awardLevelCoins(cfg.id, stars, prevStars);
+  trackQuestProgress('levels_won', 1);
+  trackQuestProgress('stars_earned', 1); // triggers badge/notification check
 
   audio.sfxVictory(); haptic('success'); launchConfetti();
 
@@ -1184,11 +1467,14 @@ async function handleVictory() {
   document.getElementById('defeat-goals-rem').classList.remove('show');
   document.getElementById('modal-stars').style.display = 'flex';
   document.getElementById('modal-score-box').style.display = 'block';
+  document.getElementById('btn-modal-continue').style.display = 'none';
 
   document.getElementById('modal-title').textContent = `Уровень ${cfg.id} пройден!`;
   document.getElementById('modal-sub').textContent = cfg.id === 30 ? 'ПОЗДРАВЛЯЕМ! Все 30 уровней пройдены! 🏆' : 'Альфа-стая в восторге! 🐾';
   document.getElementById('modal-score').textContent = game.score.toLocaleString('ru-RU');
-  document.getElementById('modal-bonus').textContent = moveBonus > 0 ? `Бонус за ходы: +${moveBonus}` : 'Отлично!';
+  document.getElementById('modal-bonus').textContent = moveBonus > 0
+    ? `Бонус за ходы: +${moveBonus} • Награда: +${coinsEarned} 🪙`
+    : `Награда: +${coinsEarned} 🪙`;
   document.getElementById('btn-modal-next').style.display = cfg.id < 30 ? 'block' : 'none';
   const replayBtn = document.getElementById('btn-modal-replay');
   replayBtn.className = 'btn-white-3d';
@@ -1200,7 +1486,7 @@ async function handleVictory() {
 }
 
 function handleDefeat() {
-  game.isPlaying = false; clearHint();
+  game.isPlaying = false; clearHint(); cancelActiveBooster();
   reconcileLockGoals();
   audio.sfxDefeat(); haptic('error');
 
@@ -1235,9 +1521,23 @@ function handleDefeat() {
   document.getElementById('modal-bonus').textContent = '';
   document.getElementById('btn-modal-next').style.display = 'none';
 
+  // Show Continue (+5 moves) button if player has booster or enough coins
+  const contBtn = document.getElementById('btn-modal-continue');
+  const movesBoosters = save.boosters.moves || 0;
+  const movesPrice = BOOSTER_CATALOG.moves.price;
+  if (movesBoosters > 0) {
+    contBtn.style.display = 'block';
+    contBtn.textContent = `⏱️ +5 ходов (бустер: ${movesBoosters})`;
+  } else if ((save.coins || 0) >= movesPrice) {
+    contBtn.style.display = 'block';
+    contBtn.textContent = `⏱️ +5 ходов за ${movesPrice} 🪙`;
+  } else {
+    contBtn.style.display = 'none';
+  }
+
   const replayBtn = document.getElementById('btn-modal-replay');
-  replayBtn.className = 'btn-emerald';
-  replayBtn.style.cssText = 'font-size:16px;padding:12px;margin-top:0';
+  replayBtn.className = contBtn.style.display === 'block' ? 'btn-white-3d' : 'btn-emerald';
+  replayBtn.style.cssText = contBtn.style.display === 'block' ? '' : 'font-size:16px;padding:12px;margin-top:0';
   replayBtn.textContent = '🐾 Попробовать снова';
 
   modalResult.classList.add('show');
@@ -1270,6 +1570,285 @@ function launchConfetti() {
 }
 
 
+
+/**
+ * ============================================================
+ * 13B. BOOSTERS EXECUTION (BITE, BOMB, PAW FREE-SWAP, +5 MOVES)
+ * ============================================================
+ */
+function clearPawPick() {
+  if (game.pawPick) {
+    game.grid[game.pawPick.r]?.[game.pawPick.c]?.el?.classList.remove('paw-picked');
+    game.pawPick = null;
+  }
+}
+
+function cancelActiveBooster() {
+  clearPawPick();
+  game.activeBooster = null;
+  boardFrame.classList.remove('booster-targeting');
+  const banner = document.getElementById('booster-target-banner');
+  if (banner) banner.classList.remove('show');
+  if (typeof renderBoosterBar === 'function') renderBoosterBar();
+}
+
+async function onBoosterClick(id) {
+  if (game.isLocked || !game.isPlaying) return;
+  const b = BOOSTER_CATALOG[id];
+  if (!b) return;
+
+  // Toggle off if already targeting this booster
+  if (game.activeBooster === id) {
+    cancelActiveBooster();
+    audio.sfxSelect();
+    return;
+  }
+
+  // If count is 0 -> open shop highlighted on this booster
+  if ((save.boosters[id] || 0) <= 0) {
+    openShopModal(id);
+    return;
+  }
+
+  clearSelection();
+  clearHint();
+  clearPawPick();
+
+  if (b.targeted) {
+    game.activeBooster = id;
+    boardFrame.classList.add('booster-targeting');
+    const banner = document.getElementById('booster-target-banner');
+    if (banner) {
+      const textEl = document.getElementById('booster-target-text');
+if (id === 'bite') textEl.textContent = 'Нажми на любую собаку или ошейник — КУСЬ!';
+      else if (id === 'bomb') textEl.textContent = '💣 Нажми на центр взрыва 3×3';
+      else if (id === 'paw') textEl.textContent = '🐾 Выбери 1-й блок (или свайпни соседний)';
+      banner.classList.add('show');
+    }
+    audio.sfxSelect();
+    haptic('light');
+    renderBoosterBar();
+    return;
+  }
+
+  // Instant booster: +5 moves
+  if (id === 'moves') {
+    save.boosters.moves--;
+    persistSave();
+    game.movesLeft += 5;
+    updateHUD();
+    trackQuestProgress('boosters_used', 1);
+    renderBoosterBar();
+    audio.sfxCoin();
+    haptic('success');
+    showToast('⏱️ +5 дополнительных ходов!', 1600);
+  }
+}
+
+async function executePawSwap(r1, c1, r2, c2) {
+  if (game.isLocked || !game.isPlaying) return;
+  if (r1 === r2 && c1 === c2) return;
+  const t1 = game.grid[r1]?.[c1];
+  const t2 = game.grid[r2]?.[c2];
+  if (!t1 || !t2) return;
+
+  if (t1.lockLevel > 0 || t2.lockLevel > 0) {
+    audio.sfxInvalid();
+    haptic('error');
+    showToast('Собака на привязи! Сначала сними ошейник или поводок.', 1600);
+    return;
+  }
+
+  if ((save.boosters.paw || 0) <= 0) {
+    cancelActiveBooster();
+    return;
+  }
+
+  save.boosters.paw--;
+  persistSave();
+  cancelActiveBooster();
+  trackQuestProgress('boosters_used', 1);
+
+  game.isLocked = true;
+  clearHint();
+  clearSelection();
+
+  try {
+    t1.el?.classList.add('paw-swapping');
+    t2.el?.classList.add('paw-swapping');
+    audio.sfxPawGrab();
+    audio.sfxSwap();
+    haptic('medium');
+    spawnParticles(r1, c1, '#38bdf8', 7);
+    spawnParticles(r2, c2, '#38bdf8', 7);
+    swapInGrid(t1, t2);
+    await sleep(290);
+    t1.el?.classList.remove('paw-swapping');
+    t2.el?.classList.remove('paw-swapping');
+
+    // 1. Комбо двух спецфишек или Радужной косточки с собакой
+    const canSpecialCombo =
+      !t1.isPoop && !t2.isPoop &&
+      (t1.special === 'universal' || t2.special === 'universal' || (t1.special && t2.special));
+
+    if (canSpecialCombo) {
+      await handleSpecialComboSwap(t1, t2, { r: r2, c: c2 });
+      await runGravityAndCascades(2);
+      await postMoveChecks();
+      return;
+    }
+
+    // 2. Если переставили какашку прямо к выходу — сразу убираем в пакетик
+    const scooped = await checkAndCollectPoops();
+    if (scooped) {
+      await runGravityAndCascades(2);
+      await postMoveChecks();
+      return;
+    }
+
+    // 3. Если перестановка сложила совпадение (3+, 4+, 5+, 2×2) — срабатывает без траты хода!
+    const clusters = findMatchClusters();
+    if (clusters.length > 0) {
+      await resolveClusters(clusters, 1, { r: r1, c: c1 }, { r: r2, c: c2 });
+      await runGravityAndCascades(2);
+    }
+    await postMoveChecks();
+  } finally {
+    game.isLocked = false;
+    renderBoosterBar();
+    if (game.isPlaying) scheduleAutoHint();
+  }
+}
+
+async function executeTargetedBooster(r, c) {
+  const id = game.activeBooster;
+  if (!id || game.isLocked || !game.isPlaying) return;
+  const tile = game.grid[r]?.[c];
+  if (!tile) return;
+
+  // === ЛАПКА (свободный обмен любых 2 блоков) ===
+  if (id === 'paw') {
+    if (tile.lockLevel > 0) {
+      audio.sfxInvalid();
+      haptic('error');
+      showToast('Собака на привязи! Сначала сними ошейник или поводок.', 1600);
+      return;
+    }
+
+    if (!game.pawPick) {
+      game.pawPick = { r, c };
+      tile.el?.classList.add('paw-picked');
+      audio.sfxPawGrab();
+      haptic('light');
+      const textEl = document.getElementById('booster-target-text');
+      if (textEl) textEl.textContent = '🐾 Теперь выбери 2-й блок для обмена';
+      return;
+    }
+
+    if (game.pawPick.r === r && game.pawPick.c === c) {
+      clearPawPick();
+      audio.sfxSelect();
+      const textEl = document.getElementById('booster-target-text');
+      if (textEl) textEl.textContent = '🐾 Выбери 1-й блок (или свайпни соседний)';
+      return;
+    }
+
+    const p1 = game.pawPick;
+    await executePawSwap(p1.r, p1.c, r, c);
+    return;
+  }
+
+  // === ЗУБЫ (Кусь!) и БОМБА ===
+  if (id === 'bite' && tile.isPoop) {
+    audio.sfxInvalid();
+    haptic('error');
+    showToast('Фу, какашку кусать не будем! 🤢 Убери собаку под ней.', 1900);
+    return;
+  }
+
+  if ((save.boosters[id] || 0) <= 0) {
+    cancelActiveBooster();
+    return;
+  }
+
+  save.boosters[id]--;
+  persistSave();
+  cancelActiveBooster();
+  trackQuestProgress('boosters_used', 1);
+
+  game.isLocked = true;
+  clearHint();
+  clearSelection();
+
+  try {
+    const toHit = new Set();
+    const actQueue = [];
+
+    if (id === 'bite') {
+      audio.sfxBite();
+      haptic('heavy');
+      shakeBoard();
+      vfxBiteChomp(r, c);
+      await sleep(170);
+      toHit.add(keyOf(r, c));
+      if (!tile.isPoop && tile.lockLevel === 0 && tile.special && tile.special !== 'universal') {
+        actQueue.push({ r, c, special: tile.special, breed: tile.breed });
+      }
+    } else if (id === 'bomb') {
+      audio.sfxBomb();
+      haptic('heavy');
+      shakeBoard();
+      vfxBombWave(r, c);
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          const nr = r + dr, nc = c + dc;
+          if (isVoid(nr, nc)) continue;
+          const pk = keyOf(nr, nc);
+          toHit.add(pk);
+          const cell = game.grid[nr]?.[nc];
+          if (cell && !cell.isPoop && cell.lockLevel === 0 && cell.special && cell.special !== 'universal') {
+            actQueue.push({ r: nr, c: nc, special: cell.special, breed: cell.breed });
+          }
+        }
+      }
+      await sleep(180);
+    }
+
+    await expandActivationQueue(actQueue, toHit);
+    await hitCoordinatesSet(toHit, 2);
+    await runGravityAndCascades(2);
+    await postMoveChecks();
+  } finally {
+    game.isLocked = false;
+    renderBoosterBar();
+    if (game.isPlaying) scheduleAutoHint();
+  }
+}
+
+function continueAfterDefeat() {
+  const movesPrice = BOOSTER_CATALOG.moves.price;
+  if ((save.boosters.moves || 0) > 0) {
+    save.boosters.moves--;
+    trackQuestProgress('boosters_used', 1);
+  } else if ((save.coins || 0) >= movesPrice) {
+    save.coins -= movesPrice;
+  } else {
+    audio.sfxInvalid();
+    return;
+  }
+  persistSave();
+  game.movesLeft += 5;
+  game.isPlaying = true;
+  modalResult.classList.remove('show');
+  updateHUD();
+  updateEconomyUI();
+  renderBoosterBar();
+  audio.sfxBuy();
+  haptic('success');
+  showToast('⏱️ +5 ходов! Вперёд к победе!', 1800);
+  scheduleAutoHint();
+}
+
 /**
  * ============================================================
  * 14. UPGRADED TEST DRAWER (ALL SPECIALS & MECHANICS)
@@ -1298,10 +1877,13 @@ function runTestScenario(type) {
 
   if (type === 'v4') {
     setCell(1, 3, { breed: b0 }); setCell(2, 3, { breed: b0 }); setCell(3, 3, { breed: b2 }); setCell(3, 4, { breed: b0 }); setCell(4, 3, { breed: b0 });
-    showToast('Свайпни справа влево → Вертикальная ракета ▲▼!', 2400);
+    showToast('Свайпни справа влево → Горизонтальная ракета ◀▶!', 2400);
   } else if (type === 'h4') {
     setCell(3, 1, { breed: b1 }); setCell(3, 2, { breed: b1 }); setCell(3, 3, { breed: b2 }); setCell(2, 3, { breed: b1 }); setCell(3, 4, { breed: b1 });
-    showToast('Свайпни сверху вниз → Горизонтальная ракета ◀▶!', 2400);
+    showToast('Свайпни сверху вниз → Вертикальная ракета ▲▼!', 2400);
+  } else if (type === 'square') {
+    setCell(2, 2, { breed: b0 }); setCell(2, 3, { breed: b0 }); setCell(3, 2, { breed: b0 }); setCell(3, 3, { breed: b2 }); setCell(3, 4, { breed: b0 });
+    showToast('Свайпни справа влево → Квадрат 2×2 (Ищейка 🎯)!', 2400);
   } else if (type === 'lshape') {
     setCell(2, 1, { breed: b0 }); setCell(2, 2, { breed: b2 }); setCell(2, 3, { breed: b0 }); setCell(2, 4, { breed: b0 }); setCell(3, 2, { breed: b0 }); setCell(4, 2, { breed: b0 });
     showToast('Свайпни слева в центр → Альфа-Бомба 3×3!', 2400);
@@ -1327,6 +1909,12 @@ function runTestScenario(type) {
   } else if (type === 'add_moves') {
     game.movesLeft += 10;
     showToast('Добавлено +10 ходов!', 1400);
+  } else if (type === 'add_coins') {
+    save.coins = (save.coins || 0) + 200;
+    persistSave();
+    updateEconomyUI();
+    audio.sfxCoin();
+    showToast('Добавлено +200 🪙 монет!', 1400);
   } else if (type === 'shuffle') {
     game.isLocked = true;
     shuffleBoardAnimated(true).finally(() => {
@@ -1367,7 +1955,18 @@ tilesLayer.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   const cell = getCellFromPointer(e);
   if (!cell) return;
-  game.dragStart = { r: cell.r, c: cell.c, x: e.clientX, y: e.clientY, swiped: false };
+  if (game.activeBooster && game.activeBooster !== 'paw') {
+    executeTargetedBooster(cell.r, cell.c);
+    return;
+  }
+  game.dragStart = {
+    r: cell.r,
+    c: cell.c,
+    x: e.clientX,
+    y: e.clientY,
+    swiped: false,
+    isPawDrag: game.activeBooster === 'paw'
+  };
 });
 
 tilesLayer.addEventListener('pointermove', (e) => {
@@ -1379,7 +1978,13 @@ tilesLayer.addEventListener('pointermove', (e) => {
     if (Math.abs(dx) > Math.abs(dy)) dc = dx > 0 ? 1 : -1;
     else dr = dy > 0 ? 1 : -1;
     const nr = game.dragStart.r + dr, nc = game.dragStart.c + dc;
-    if (!isVoid(nr, nc)) performSwap(game.dragStart.r, game.dragStart.c, nr, nc);
+    if (!isVoid(nr, nc)) {
+      if (game.dragStart.isPawDrag && game.activeBooster === 'paw') {
+        executePawSwap(game.dragStart.r, game.dragStart.c, nr, nc);
+      } else {
+        performSwap(game.dragStart.r, game.dragStart.c, nr, nc);
+      }
+    }
   }
 });
 
@@ -1388,6 +1993,10 @@ tilesLayer.addEventListener('pointerup', () => {
   const start = game.dragStart; game.dragStart = null;
   if (start.swiped || game.isLocked || !game.isPlaying) return;
   const { r, c } = start;
+  if (start.isPawDrag && game.activeBooster === 'paw') {
+    executeTargetedBooster(r, c);
+    return;
+  }
   const t = game.grid[r]?.[c];
   if (!t || t.lockLevel > 0) { audio.sfxInvalid(); return; }
 
@@ -1420,6 +2029,9 @@ function startLevel(levelId) {
   modalResult.classList.remove('show'); modalHelp.classList.remove('show'); modalTest.classList.remove('show');
   document.getElementById('modal-pause').classList.remove('show');
   document.getElementById('modal-exit-confirm').classList.remove('show');
+  document.getElementById('modal-shop').classList.remove('show');
+  document.getElementById('modal-quests').classList.remove('show');
+  cancelActiveBooster();
   tutorialQueue.length = 0; activeTutorial = null;
   document.getElementById('tutorial-overlay').classList.remove('show', 'has-spot');
   document.getElementById('tutorial-spotlight').classList.remove('active');
@@ -1433,6 +2045,7 @@ function startLevel(levelId) {
 
   buildLevelBoard();
   updateHUD();
+  renderBoosterBar();
   screenMenu.classList.remove('active');
   screenGame.classList.add('active');
   haptic('medium');
@@ -1446,6 +2059,9 @@ function backToMenu() {
   modalResult.classList.remove('show'); modalHelp.classList.remove('show'); modalTest.classList.remove('show');
   document.getElementById('modal-pause').classList.remove('show');
   document.getElementById('modal-exit-confirm').classList.remove('show');
+  document.getElementById('modal-shop').classList.remove('show');
+  document.getElementById('modal-quests').classList.remove('show');
+  cancelActiveBooster();
   tutorialQueue.length = 0; activeTutorial = null;
   document.getElementById('tutorial-overlay').classList.remove('show', 'has-spot');
   document.getElementById('tutorial-spotlight').classList.remove('active');
@@ -1486,19 +2102,45 @@ document.getElementById('btn-unlock-all').addEventListener('click', () => {
   audio.sfxSelect();
 });
 
-function toggleSfx() { save.sfx = !save.sfx; persistSave(); updateMenuUI(); if (save.sfx) audio.sfxSelect(); }
+function toggleSfx() {
+  save.sfx = !save.sfx;
+  persistSave();
+  syncAudioButtonsUI();
+  if (save.sfx) audio.sfxSelect();
+}
+
+function toggleMusic() {
+  save.music = !save.music;
+  persistSave();
+  syncAudioButtonsUI();
+  if (save.music) { audio.unlock(); audio.startMusic(); } else audio.stopMusic();
+}
+
+function toggleHaptic() {
+  save.haptic = !save.haptic;
+  persistSave();
+  syncAudioButtonsUI();
+  if (save.haptic) haptic('medium');
+}
+
 document.getElementById('btn-sfx').addEventListener('click', toggleSfx);
 document.getElementById('btn-game-sfx').addEventListener('click', toggleSfx);
+document.getElementById('btn-pause-sfx').addEventListener('click', toggleSfx);
 
-document.getElementById('btn-music').addEventListener('click', () => {
-  save.music = !save.music; persistSave(); updateMenuUI();
-  if (save.music) { audio.unlock(); audio.startMusic(); } else audio.stopMusic();
-});
+document.getElementById('btn-music').addEventListener('click', toggleMusic);
+document.getElementById('btn-pause-music').addEventListener('click', toggleMusic);
 
-document.getElementById('btn-haptic').addEventListener('click', () => {
-  save.haptic = !save.haptic; persistSave(); updateMenuUI();
-  if (save.haptic) haptic('medium');
-});
+document.getElementById('btn-haptic').addEventListener('click', toggleHaptic);
+document.getElementById('btn-pause-haptic').addEventListener('click', toggleHaptic);
+
+// Shop, Quests, Booster Cancel & Continue After Defeat
+document.getElementById('btn-menu-shop').addEventListener('click', () => openShopModal());
+document.getElementById('btn-menu-quests').addEventListener('click', () => openQuestsModal());
+document.getElementById('btn-pause-quests').addEventListener('click', () => { closePauseModal(); openQuestsModal(); });
+document.getElementById('btn-close-shop').addEventListener('click', closeShopModal);
+document.getElementById('btn-close-quests').addEventListener('click', closeQuestsModal);
+document.getElementById('btn-cancel-booster').addEventListener('click', () => { cancelActiveBooster(); audio.sfxSelect(); });
+document.getElementById('btn-modal-continue').addEventListener('click', continueAfterDefeat);
 
 document.getElementById('toggle-glass').addEventListener('change', (e) => {
   save.liquidGlass = e.target.checked;

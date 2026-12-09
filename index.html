@@ -66,21 +66,36 @@
         </div>
       </div>
 
-      <div class="stats-row">
+      <div class="stats-row stats-row-3">
         <div class="glossy-pill stat-card">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="#fbbf24" stroke="#d97706" stroke-width="1.2"><path d="M12 2.5l2.9 5.88 6.5.94-4.7 4.58 1.11 6.47L12 17.32l-5.81 3.05 1.11-6.47-4.7-4.58 6.5-.94L12 2.5z"/></svg>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="#fbbf24" stroke="#d97706" stroke-width="1.2"><path d="M12 2.5l2.9 5.88 6.5.94-4.7 4.58 1.11 6.47L12 17.32l-5.81 3.05 1.11-6.47-4.7-4.58 6.5-.94L12 2.5z"/></svg>
           <div>
             <div class="stat-val" id="stat-stars">0 / 90</div>
             <div class="stat-lbl">ЗВЁЗДЫ</div>
           </div>
         </div>
         <div class="glossy-pill stat-card">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="#f59e0b" stroke="#b45309" stroke-width="1.2"><path d="M19 5h-2V3H7v2H5c-1.1 0-2 .9-2 2v1c0 2.55 1.92 4.63 4.39 4.94A5.01 5.01 0 0 0 11 15.9V19H7v2h10v-2h-4v-3.1a5.01 5.01 0 0 0 3.61-2.96C19.08 12.63 21 10.55 21 8V7c0-1.1-.9-2-2-2z"/></svg>
+          <span class="coin-slot-svg stat-coin-icon"></span>
+          <div>
+            <div class="stat-val" id="stat-coins">150</div>
+            <div class="stat-lbl">МОНЕТЫ</div>
+          </div>
+        </div>
+        <div class="glossy-pill stat-card">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="#f59e0b" stroke="#b45309" stroke-width="1.2"><path d="M19 5h-2V3H7v2H5c-1.1 0-2 .9-2 2v1c0 2.55 1.92 4.63 4.39 4.94A5.01 5.01 0 0 0 11 15.9V19H7v2h10v-2h-4v-3.1a5.01 5.01 0 0 0 3.61-2.96C19.08 12.63 21 10.55 21 8V7c0-1.1-.9-2-2-2z"/></svg>
           <div>
             <div class="stat-val" id="stat-best">0</div>
             <div class="stat-lbl">РЕКОРД</div>
           </div>
         </div>
+      </div>
+
+      <div class="economy-actions-row">
+        <button id="btn-menu-shop" class="economy-pill-btn glossy-pill">🛒 Магазин бустеров</button>
+        <button id="btn-menu-quests" class="economy-pill-btn glossy-pill">
+          🎯 Задания
+          <span class="notif-badge" id="quests-badge"></span>
+        </button>
       </div>
 
       <div class="unlock-bar">
@@ -161,6 +176,10 @@
       <!-- Handcrafted Wooden 7x7 Board -->
       <div class="board-stage">
         <div class="board-toast" id="board-toast"></div>
+        <div class="booster-target-banner" id="booster-target-banner">
+          <span id="booster-target-text">🐾 Выбери клетку</span>
+          <button id="btn-cancel-booster" class="booster-cancel-btn">Отмена</button>
+        </div>
         <div class="wooden-board" id="board-frame">
           <div class="board-inner-well">
             <div class="board-grid-bg" id="board-grid-bg"></div>
@@ -171,6 +190,8 @@
         <!-- Bottom Poop Exit Zone (Visible on Levels 26-30 or when poop is on board) -->
         <div class="poop-exit-bar" id="poop-exit-bar"></div>
       </div>
+
+      <div class="booster-bar" id="booster-bar"></div>
 
       <div class="meadow-strip">
         <button id="btn-open-test" class="test-drawer-btn">🧪 Тест комбо и механик</button>
@@ -191,8 +212,28 @@
           <span>Ходов осталось: <strong id="pause-moves">24</strong></span>
         </div>
 
+        <div class="pause-section-lbl">Звук и музыка</div>
+        <div class="pause-audio-row">
+          <button id="btn-pause-sfx" class="pause-audio-btn">
+            <span class="pause-audio-ico">🔊</span>
+            <span class="pause-audio-name">Звуки</span>
+            <span class="pause-audio-state">ВКЛ</span>
+          </button>
+          <button id="btn-pause-music" class="pause-audio-btn">
+            <span class="pause-audio-ico">🎵</span>
+            <span class="pause-audio-name">Музыка</span>
+            <span class="pause-audio-state">ВКЛ</span>
+          </button>
+          <button id="btn-pause-haptic" class="pause-audio-btn">
+            <span class="pause-audio-ico">📳</span>
+            <span class="pause-audio-name">Вибро</span>
+            <span class="pause-audio-state">ВКЛ</span>
+          </button>
+        </div>
+
         <div class="modal-actions">
           <button id="btn-pause-resume" class="btn-emerald" style="font-size:16px;padding:12px">▶ Продолжить</button>
+          <button id="btn-pause-quests" class="btn-white-3d pause-quests-btn">🎯 Задания и награды <span class="notif-badge inline" id="pause-quests-badge"></span></button>
           <button id="btn-pause-restart" class="btn-white-3d">🔄 Начать уровень заново</button>
           <button id="btn-pause-exit-ask" class="btn-danger-soft">🚪 Выйти в меню</button>
         </div>
@@ -229,6 +270,7 @@
         </div>
         <div class="modal-actions">
           <button id="btn-modal-next" class="btn-emerald" style="font-size:17px;padding:12px">Следующий уровень ▶</button>
+          <button id="btn-modal-continue" class="btn-emerald" style="display:none;font-size:16px;padding:12px;margin-top:0">⏱️ +5 ходов</button>
           <button id="btn-modal-replay" class="btn-white-3d">Играть снова</button>
           <button id="btn-modal-menu" class="btn-white-3d">В меню</button>
         </div>
@@ -244,7 +286,8 @@
         <div class="evo-list" id="help-evo-list"></div>
         <div class="evo-section-title">Спецфишки и комбо</div>
         <div class="help-list">
-          <div class="help-item"><strong>▲▼ / ◀▶ 4 в ряд:</strong> Альфа-ракета сносит столбец или строку.</div>
+          <div class="help-item"><strong>◀▶ / ▲▼ 4 в ряд:</strong> Вертикальные 4 дают горизонтальную ракету, горизонтальные 4 — вертикальную!</div>
+          <div class="help-item"><strong>🎯 Квадрат 2×2:</strong> Альфа-ищейка бьёт вокруг и бежит прямо к главной цели уровня!</div>
           <div class="help-item"><strong>💥 Буква «Г» или «Т»:</strong> Альфа-бомба взрывает квадрат 3×3.</div>
           <div class="help-item"><strong>🌈 5 в ряд:</strong> Радужная косточка убирает всех собак выбранной породы.</div>
           <div class="help-item"><strong>🔥 Ракета + Бомба:</strong> Уничтожает <strong>3 ряда и 3 столбца</strong> за раз!</div>
@@ -258,6 +301,13 @@
           <div class="help-item"><strong>⛓️ Поводок + Ошейник (с 20 ур.):</strong> Двойная защита — сначала рвётся поводок, затем снимается ошейник.</div>
           <div class="help-item"><strong>💩 Уборка в пакетик (с 26 ур.):</strong> Доведи какашку до самого низа, чтобы рука с пакетиком убрала её! Взрывы её не уничтожают.</div>
         </div>
+        <div class="evo-section-title">Бустеры (не тратят ходы!)</div>
+        <div class="help-list">
+          <div class="help-item"><strong> Зубы (Кусь!)::</strong> Убирает 1 любую собаку или перегрызает 1 слой ошейника/поводка.</div>
+          <div class="help-item"><strong>💣 Альфа-бомба:</strong> Взрывает квадрат 3×3 в выбранной точке поля.</div>
+          <div class="help-item"><strong>🐾 Лапка:</strong> Меняет местами любые 2 свободных блока на поле (даже в разных концах!).</div>
+          <div class="help-item"><strong>⏱️ +5 ходов:</strong> Даёт 5 дополнительных ходов прямо в уровне или после проигрыша.</div>
+        </div>
         <button id="btn-close-help" class="btn-emerald" style="font-size:16px;padding:11px">Понятно!</button>
       </div>
     </div>
@@ -268,8 +318,9 @@
         <h2 class="modal-title">🧪 Тест комбо и механик</h2>
         <p class="modal-sub">Выставь любую комбинацию или механику в 1 клик</p>
         <div class="test-grid">
-          <button class="test-action-btn" data-test="v4"><span>4 вертикаль (Ракета ▲▼)</span><span>▲▼</span></button>
-          <button class="test-action-btn" data-test="h4"><span>4 горизонталь (Ракета ◀▶)</span><span>◀▶</span></button>
+          <button class="test-action-btn" data-test="v4"><span>4 вертикаль (Ракета ◀▶)</span><span>◀▶</span></button>
+          <button class="test-action-btn" data-test="h4"><span>4 горизонталь (Ракета ▲▼)</span><span>▲▼</span></button>
+          <button class="test-action-btn" data-test="square"><span>Квадрат 2×2 (Ищейка 🎯)</span><span>🎯</span></button>
           <button class="test-action-btn" data-test="lshape"><span>Буква Г (Бомба 3×3)</span><span>💥</span></button>
           <button class="test-action-btn" data-test="rocket_bomb"><span>Ракета + Бомба (3×3 крест)</span><span>🚀💥</span></button>
           <button class="test-action-btn" data-test="uni_rv"><span>Универсальная + Верт. ракета</span><span>🌈▲▼</span></button>
@@ -277,10 +328,42 @@
           <button class="test-action-btn" data-test="leash"><span>Поставить Поводок + Ошейник</span><span>⛓️</span></button>
           <button class="test-action-btn" data-test="poop_drop"><span>Поставить Какашку у выхода</span><span>💩🛍️</span></button>
           <button class="test-action-btn" data-test="add_moves"><span>Добавить +10 ходов</span><span>➕10</span></button>
+          <button class="test-action-btn" data-test="add_coins"><span>Добавить +200 монет</span><span>🪙</span></button>
           <button class="test-action-btn" data-test="shuffle"><span>Анимация перемешивания</span><span>🔄</span></button>
           <button class="test-action-btn" data-test="reset_tips"><span>Сбросить первые подсказки</span><span>💡</span></button>
         </div>
         <button id="btn-close-test" class="btn-white-3d">Закрыть</button>
+      </div>
+    </div>
+
+
+    <!-- ==================== 9. SHOP MODAL (BOOSTERS) ==================== -->
+    <div class="modal-overlay" id="modal-shop">
+      <div class="modal-card">
+        <div class="modal-header-balance">
+          <span class="coin-slot-svg balance-coin-ico"></span>
+          <strong id="shop-coins-val">150</strong>
+          <span>монет</span>
+        </div>
+        <h2 class="modal-title">🛒 Магазин бустеров</h2>
+        <p class="modal-sub">Покупай бустеры за монеты с уровней и заданий</p>
+        <div class="shop-list" id="shop-list"></div>
+        <button id="btn-close-shop" class="btn-white-3d">Закрыть</button>
+      </div>
+    </div>
+
+    <!-- ==================== 10. QUESTS MODAL ==================== -->
+    <div class="modal-overlay" id="modal-quests">
+      <div class="modal-card">
+        <div class="modal-header-balance">
+          <span class="coin-slot-svg balance-coin-ico"></span>
+          <strong id="quests-coins-val">150</strong>
+          <span>монет</span>
+        </div>
+        <h2 class="modal-title">🎯 Задания стаи</h2>
+        <p class="modal-sub">Выполняй задания — получай бустеры и монеты!</p>
+        <div class="quests-list" id="quests-list"></div>
+        <button id="btn-close-quests" class="btn-white-3d">Закрыть</button>
       </div>
     </div>
 
@@ -301,6 +384,7 @@
   <script src="js/breeds.js"></script>
   <script src="js/levels.js"></script>
   <script src="js/audio.js"></script>
+  <script src="js/economy.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/game.js"></script>
 </body>
