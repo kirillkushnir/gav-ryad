@@ -1453,7 +1453,7 @@ async function handleVictory() {
   const prevStars = save.stars[cfg.id] || 0;
   if (stars > prevStars) save.stars[cfg.id] = stars;
   if (game.score > save.bestScore) save.bestScore = game.score;
-  if (cfg.id < 30 && save.maxUnlocked < cfg.id + 1) save.maxUnlocked = cfg.id + 1;
+  if (cfg.id < LEVELS.length && save.maxUnlocked < cfg.id + 1) save.maxUnlocked = cfg.id + 1;
   persistSave();
 
   const coinsEarned = awardLevelCoins(cfg.id, stars, prevStars);
@@ -1470,12 +1470,14 @@ async function handleVictory() {
   document.getElementById('btn-modal-continue').style.display = 'none';
 
   document.getElementById('modal-title').textContent = `Уровень ${cfg.id} пройден!`;
-  document.getElementById('modal-sub').textContent = cfg.id === 30 ? 'ПОЗДРАВЛЯЕМ! Все 30 уровней пройдены! 🏆' : 'Альфа-стая в восторге! 🐾';
+  document.getElementById('modal-sub').textContent = cfg.id === LEVELS.length
+    ? `ПОЗДРАВЛЯЕМ! Все ${LEVELS.length} уровней пройдены! 🏆`
+    : 'Альфа-стая в восторге! 🐾';
   document.getElementById('modal-score').textContent = game.score.toLocaleString('ru-RU');
   document.getElementById('modal-bonus').textContent = moveBonus > 0
     ? `Бонус за ходы: +${moveBonus} • Награда: +${coinsEarned} 🪙`
     : `Награда: +${coinsEarned} 🪙`;
-  document.getElementById('btn-modal-next').style.display = cfg.id < 30 ? 'block' : 'none';
+  document.getElementById('btn-modal-next').style.display = cfg.id < LEVELS.length ? 'block' : 'none';
   const replayBtn = document.getElementById('btn-modal-replay');
   replayBtn.className = 'btn-white-3d';
   replayBtn.style.cssText = '';
@@ -2071,7 +2073,7 @@ function backToMenu() {
   haptic('light');
 }
 
-document.getElementById('btn-play-current').addEventListener('click', () => startLevel(Math.min(30, save.maxUnlocked)));
+document.getElementById('btn-play-current').addEventListener('click', () => startLevel(Math.min(LEVELS.length, save.maxUnlocked)));
 document.getElementById('btn-pause').addEventListener('click', openPauseModal);
 document.getElementById('btn-pause-resume').addEventListener('click', closePauseModal);
 document.getElementById('btn-pause-restart').addEventListener('click', () => { closePauseModal(); startLevel(game.levelCfg.id); });
@@ -2080,7 +2082,7 @@ document.getElementById('btn-exit-cancel').addEventListener('click', () => close
 document.getElementById('btn-exit-confirm').addEventListener('click', () => { closeExitConfirm(false); backToMenu(); });
 document.getElementById('btn-tutorial-ok').addEventListener('click', () => { audio.sfxSelect(); showNextTutorial(); });
 document.getElementById('btn-modal-replay').addEventListener('click', () => startLevel(game.levelCfg.id));
-document.getElementById('btn-modal-next').addEventListener('click', () => startLevel(Math.min(30, game.levelCfg.id + 1)));
+document.getElementById('btn-modal-next').addEventListener('click', () => startLevel(Math.min(LEVELS.length, game.levelCfg.id + 1)));
 document.getElementById('btn-modal-menu').addEventListener('click', backToMenu);
 document.getElementById('btn-hint').addEventListener('click', () => { if (!game.isLocked && game.isPlaying) { audio.sfxSelect(); showHint(); } });
 
@@ -2151,6 +2153,10 @@ document.getElementById('toggle-glass').addEventListener('change', (e) => {
 });
 
 window.onload = () => {
+  if (save.maxUnlocked < LEVELS.length && (save.stars[save.maxUnlocked] || 0) > 0) {
+    save.maxUnlocked = Math.min(LEVELS.length, save.maxUnlocked + 1);
+    persistSave();
+  }
   initStaticUI();
   updateMenuUI();
 };

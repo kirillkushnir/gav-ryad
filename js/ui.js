@@ -56,7 +56,7 @@ function initStaticUI() {
 function updateMenuUI() {
   document.getElementById('menu-greeting').textContent = `Привет, ${tgFirstName}!`;
   const totalStars = Object.values(save.stars).reduce((a, b) => a + b, 0);
-  document.getElementById('stat-stars').textContent = `${totalStars} / 90`;
+  document.getElementById('stat-stars').textContent = `${totalStars} / ${LEVELS.length * 3}`;
   document.getElementById('stat-best').textContent = save.bestScore.toLocaleString('ru-RU');
 
   syncAudioButtonsUI();
@@ -64,12 +64,14 @@ function updateMenuUI() {
 
   const unlockBtn = document.getElementById('btn-unlock-all');
   unlockBtn.classList.toggle('active', save.testUnlockAll);
-  unlockBtn.textContent = save.testUnlockAll ? '🔓 Открыты все 30 ур.' : '🔓 Тест: все 30 уровней';
-document.body.classList.toggle('theme-glass', !!save.liquidGlass);
+  unlockBtn.textContent = save.testUnlockAll
+    ? `🔓 Открыты все ${LEVELS.length} ур.`
+    : `🔓 Тест: все ${LEVELS.length} уровней`;
+  document.body.classList.toggle('theme-glass', !!save.liquidGlass);
   const glassToggle = document.getElementById('toggle-glass');
   if (glassToggle) glassToggle.checked = !!save.liquidGlass;
   
-  const nextPlay = Math.min(30, save.maxUnlocked);
+  const nextPlay = Math.min(LEVELS.length, save.maxUnlocked);
   document.getElementById('btn-play-current').textContent = `ИГРАТЬ УРОВЕНЬ ${nextPlay}`;
 
   renderChapterLevels(game.activeChapter);

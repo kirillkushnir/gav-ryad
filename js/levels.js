@@ -1,13 +1,14 @@
 /**
  * ============================================================
- * 3. 30-LEVEL CAMPAIGN CONFIGURATION (4 CHAPTERS)
+ * 3. 40-LEVEL CAMPAIGN CONFIGURATION (5 CHAPTERS)
  * ============================================================
  */
 const CHAPTERS = {
   1: { name: 'Глава 1: Солнечный двор', range: [1, 9] },
   2: { name: 'Глава 2: Ошейники и телепорты', range: [10, 19] },
   3: { name: 'Глава 3: Крепкий поводок', range: [20, 25] },
-  4: { name: 'Глава 4: Чистый парк', range: [26, 30] }
+  4: { name: 'Глава 4: Чистый парк', range: [26, 30] },
+  5: { name: 'Глава 5: Кубок Альфа-стаи', range: [31, 40] }
 };
 
 const LEVELS = [
@@ -103,5 +104,48 @@ const LEVELS = [
     portals: [{ entry:[2,2], exit:[4,4], color:'cyan' }, { entry:[2,4], exit:[4,2], color:'orange' }],
     poopCount: 4, poopStart: [[0,2],[0,4]], exitCols: [1,2,3,4,5],
     leashes: [[4,2],[4,3],[4,4],[5,2],[5,3],[5,4]],
-    collars: [[2,1],[2,5]] }
+    collars: [[2,1],[2,5]] },
+
+  // CHAPTER 5 (31–40): Alpha Pack Cup — Smooth Mastery Ramp Mixing All Mechanics
+  { id: 31, ch: 5, name: 'Осенняя аллея',      moves: 24, breeds: ['pinscher','shiba','schnauzer','shepherd','husky','greyhound'], goals: { collars: 10, greyhound: 20, shiba: 20 }, stars: [2500, 4700, 7000],
+    collars: [[1,2],[1,4],[2,1],[2,5],[3,2],[3,4],[4,1],[4,5],[5,2],[5,4]] },
+  { id: 32, ch: 5, name: 'Перекрёсток порталов', moves: 24, breeds: ['pinscher','spitz','bulldog','greyhound','shepherd','husky'], goals: { collars: 12, bulldog: 22 }, stars: [2600, 4900, 7200],
+    voids: [[2,1],[2,2],[4,4],[4,5]],
+    portals: [{ entry:[1,1], exit:[3,1], color:'cyan' }, { entry:[3,5], exit:[5,5], color:'orange' }],
+    collars: [[1,4],[1,5],[2,4],[2,5],[3,1],[3,2],[3,3],[4,1],[4,2],[5,1],[5,4],[5,5]] },
+  { id: 33, ch: 5, name: 'Двойной узел',       moves: 25, breeds: ['pinscher','shiba','schnauzer','spitz','bulldog','shepherd'], goals: { leashes: 6, collars: 10, spitz: 22 }, stars: [2700, 5100, 7500],
+    leashes: [[2,2],[2,4],[3,1],[3,5],[4,2],[4,4]],
+    collars: [[1,3],[3,3],[5,2],[5,4]] },
+  { id: 34, ch: 5, name: 'Санитарный рейд',    moves: 25, breeds: ['pinscher','shiba','schnauzer','greyhound','husky','shepherd'], goals: { poops: 3, collars: 8, husky: 22 }, stars: [2800, 5200, 7700],
+    poopCount: 3, poopStart: [[0,1],[0,3],[0,5]], exitCols: [1,2,3,4,5],
+    collars: [[3,1],[3,3],[3,5],[4,2],[4,4],[5,1],[5,3],[5,5]] },
+  { id: 35, ch: 5, name: 'Портальная стража',  moves: 26, breeds: ['pinscher','shiba','schnauzer','bulldog','greyhound','spitz'], goals: { leashes: 8, collars: 12 }, stars: [2900, 5400, 8000],
+    voids: [[3,0],[3,2],[3,4],[3,6]],
+    portals: [{ entry:[2,2], exit:[4,4], color:'cyan' }, { entry:[2,4], exit:[4,2], color:'orange' }],
+    leashes: [[1,3],[2,1],[2,5],[4,2],[4,3],[4,4],[5,2],[5,4]],
+    collars: [[3,1],[3,5],[5,1],[5,5]] },
+  { id: 36, ch: 5, name: 'Большой сбор стаи',  moves: 23, breeds: ['shiba','schnauzer','spitz','bulldog','greyhound'], goals: { schnauzer: 28, bulldog: 28, greyhound: 26 }, stars: [3000, 5600, 8200],
+    voids: [[3,1],[3,2],[3,4],[3,5]],
+    portals: [{ entry:[2,1], exit:[4,5], color:'cyan' }, { entry:[2,5], exit:[4,1], color:'orange' }],
+    collars: [[2,3],[4,2],[4,3],[4,4],[5,2],[5,4]] },
+  { id: 37, ch: 5, name: 'Экспресс-уборка',    moves: 27, breeds: ['pinscher','shiba','shepherd','husky','bulldog','greyhound'], goals: { poops: 4, leashes: 6, shepherd: 22 }, stars: [3000, 5600, 8300],
+    voids: [[2,1],[2,5]],
+    portals: [{ entry:[1,1], exit:[3,1], color:'cyan' }, { entry:[1,5], exit:[3,5], color:'orange' }],
+    poopCount: 4, poopStart: [[0,1],[0,5]], exitCols: [1,2,3,4,5],
+    leashes: [[3,2],[3,4],[4,1],[4,3],[4,5],[5,3]] },
+  { id: 38, ch: 5, name: 'Железный поводок',   moves: 27, breeds: ['pinscher','shiba','schnauzer','shepherd','spitz','bulldog'], goals: { leashes: 8, collars: 12, pinscher: 22 }, stars: [3100, 5800, 8500],
+    leashes: [[1,2],[1,4],[2,1],[2,5],[4,1],[4,5],[5,2],[5,4]],
+    collars: [[2,3],[3,2],[3,4],[4,3]] },
+  { id: 39, ch: 5, name: 'Лабиринт телепортов', moves: 28, breeds: ['pinscher','shiba','schnauzer','shepherd','husky','spitz'], goals: { poops: 4, leashes: 6, collars: 10 }, stars: [3200, 6000, 8800],
+    voids: [[3,1],[3,2],[3,4],[3,5]],
+    portals: [{ entry:[2,2], exit:[4,4], color:'cyan' }, { entry:[2,4], exit:[4,2], color:'orange' }],
+    poopCount: 4, poopStart: [[0,2],[0,4]], exitCols: [2,3,4],
+    leashes: [[2,1],[2,5],[4,2],[4,4],[5,2],[5,4]],
+    collars: [[1,3],[4,3],[5,1],[5,5]] },
+  { id: 40, ch: 5, name: 'ЧЕМПИОНАТ АЛЬФА-СТАИ', moves: 30, breeds: ['pinscher','shiba','schnauzer','shepherd','husky','bulldog'], goals: { poops: 5, leashes: 8, collars: 10 }, stars: [3400, 6200, 9200],
+    voids: [[3,1],[3,5]],
+    portals: [{ entry:[2,1], exit:[4,5], color:'cyan' }, { entry:[2,5], exit:[4,1], color:'orange' }],
+    poopCount: 5, poopStart: [[0,1],[0,5]], exitCols: [1,2,3,4,5],
+    leashes: [[2,2],[2,4],[4,1],[4,2],[4,4],[4,5],[5,2],[5,4]],
+    collars: [[3,3],[5,3]] }
 ];
