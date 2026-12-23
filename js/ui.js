@@ -62,6 +62,25 @@ function updateMenuUI() {
   syncAudioButtonsUI();
   if (typeof updateEconomyUI === 'function') updateEconomyUI();
 
+  const dailyBadge = document.getElementById('daily-badge');
+  if (dailyBadge && typeof getDailyActionableCount === 'function') {
+    const cnt = getDailyActionableCount();
+    dailyBadge.textContent = cnt > 0 ? String(cnt) : '';
+    dailyBadge.classList.toggle('show', cnt > 0);
+  }
+
+  const streakPill = document.getElementById('win-streak-pill');
+  if (streakPill) {
+    const s = save.winStreak || 0;
+    if (s > 0) {
+      const icons = s === 1 ? '🚀' : s === 2 ? '🚀 + 💥' : '🚀 + 💥 + 🌈';
+      streakPill.innerHTML = `🔥 Серия побед ×${s} • Старт с бонусом: <strong>${icons}</strong>`;
+      streakPill.classList.add('show');
+    } else {
+      streakPill.classList.remove('show');
+    }
+  }
+
   const unlockBtn = document.getElementById('btn-unlock-all');
   unlockBtn.classList.toggle('active', save.testUnlockAll);
   unlockBtn.textContent = save.testUnlockAll
@@ -94,6 +113,9 @@ function renderChapterLevels(chNum) {
     const earned = save.stars[lvl.id] || 0;
 
     const tags = [];
+    if (lvl.mud?.length || lvl.mud2?.length) tags.push('<span class="mech-tag mud">Лужи 💧</span>');
+    if (lvl.crates?.length || lvl.crates2?.length) tags.push('<span class="mech-tag crate">Ящики 📦</span>');
+    if (lvl.burrs?.length) tags.push('<span class="mech-tag burr">Репейник 🌿</span>');
     if (lvl.collars?.length) tags.push('<span class="mech-tag collar">Ошейник</span>');
     if (lvl.leashes?.length) tags.push('<span class="mech-tag leash">Поводок</span>');
     if (lvl.portals?.length) tags.push('<span class="mech-tag portal">Телепорт</span>');
@@ -186,6 +208,24 @@ const ONBOARDING_TIPS = {
     text: 'Убирай фишки под какашкой, чтобы она опустилась к самому нижнему ряду. Взрывы её не уничтожают — важно просто довести её до пакетика!',
     iconType: 'poop'
   },
+  mech_mud: {
+    badge: 'ГРЯЗНЫЕ ЛАПКИ',
+    title: 'Грязевые лужи под собаками',
+    text: 'Собирай ряды и запускай спецфишки прямо на грязных клетках, чтобы отмыть газон! Тёмные двойные лужи смываются за 2 раза.',
+    iconType: 'mud'
+  },
+  mech_crate: {
+    badge: 'СКЛАД ВКУСНЯШЕК',
+    title: 'Ящики с лакомством',
+    text: 'Ящики не двигаются и не складываются в ряд — разбивай их соседними совпадениями или взрывами спецфишек! Крепкие ящики с уголками требуют 2 удара.',
+    iconType: 'crate'
+  },
+  mech_burr: {
+    badge: 'ДИКИЙ ЛУГ',
+    title: 'Колючий репейник!',
+    text: 'Убирай репейник соседними совпадениями или спецфишками. Осторожно: если за ход не убрать ни одного репейника, он разрастётся на соседнюю клетку!',
+    iconType: 'burr'
+  },
   alpha_first: {
     badge: 'АЛЬФА-ЭВОЛЮЦИЯ',
     title: 'Появилась Альфа-собака!',
@@ -198,6 +238,9 @@ function getGoalMeta(gKey) {
   if (gKey === 'collars') return { name: 'Снять ошейники', bg: 'linear-gradient(180deg,#fee2e2,#fca5a5)', svg: COLLAR_ICON_SVG };
   if (gKey === 'leashes') return { name: 'Снять поводки', bg: 'linear-gradient(180deg,#fef3c7,#fcd34d)', svg: LEASH_ICON_SVG };
   if (gKey === 'poops') return { name: 'Убрать в пакетик', bg: 'linear-gradient(180deg,#dcfce7,#86efac)', svg: POOP_SVG };
+  if (gKey === 'mud') return { name: 'Отмыть лужи', bg: 'linear-gradient(180deg,#fef3c7,#d97706)', svg: MUD_ICON_SVG };
+  if (gKey === 'crates') return { name: 'Разбить ящики', bg: 'linear-gradient(180deg,#ffedd5,#fb923c)', svg: CRATE2_SVG };
+  if (gKey === 'burrs') return { name: 'Убрать репейник', bg: 'linear-gradient(180deg,#ecfccb,#a3e635)', svg: BURR_SVG };
   if (BREED_INFO[gKey]) return { name: BREED_INFO[gKey].base, bg: BREED_INFO[gKey].grad, svg: BASE_SVGS[gKey] };
   return { name: gKey, bg: '#e2e8f0', svg: '' };
 }
@@ -209,7 +252,7 @@ function openPauseModal() {
   syncAudioButtonsUI();
   if (typeof updateEconomyUI === 'function') updateEconomyUI();
   const cfg = game.levelCfg;
-  document.getElementById('pause-title').textContent = `Уровень ${cfg.id}`;
+  document.getElementById('pause-title').textContent = game.isDailyEvent ? '📅 Событие дня' : `Уровень ${cfg.id}`;
   document.getElementById('pause-sub').textContent = cfg.name;
   document.getElementById('pause-score').textContent = game.score.toLocaleString('ru-RU');
   document.getElementById('pause-moves').textContent = game.movesLeft;
@@ -217,9 +260,13 @@ function openPauseModal() {
   const list = document.getElementById('pause-goals-list');
   list.innerHTML = '';
   for (const [gKey, target] of Object.entries(cfg.goals)) {
-    const done = Math.min(target, game.progress[gKey] || 0);
-    const pct = Math.min(100, Math.round((done / target) * 100));
-    const isDone = done >= target;
+    const isBurrs = gKey === 'burrs';
+    const remBurrs = isBurrs ? countBurrsOnBoard() : 0;
+    const done = isBurrs ? Math.max(0, target - remBurrs) : Math.min(target, game.progress[gKey] || 0);
+    const pct = isBurrs
+      ? (remBurrs === 0 ? 100 : Math.min(95, Math.round((done / Math.max(1, target)) * 100)))
+      : Math.min(100, Math.round((done / target) * 100));
+    const isDone = isBurrs ? remBurrs === 0 : done >= target;
     const meta = getGoalMeta(gKey);
 
     const row = document.createElement('div');
@@ -230,7 +277,7 @@ function openPauseModal() {
         <div class="pause-goal-name">${meta.name}</div>
         <div class="pause-goal-bar"><div class="pause-goal-bar-fill" style="width:${pct}%"></div></div>
       </div>
-      <div class="pause-goal-count ${isDone ? 'done' : ''}">${isDone ? '✓ Готово' : `${done} / ${target}`}</div>`;
+      <div class="pause-goal-count ${isDone ? 'done' : ''}">${isDone ? '✓ Готово' : isBurrs ? `Ост: ${remBurrs}` : `${done} / ${target}`}</div>`;
     list.appendChild(row);
   }
 
@@ -303,6 +350,15 @@ function showNextTutorial() {
       <div class="tutorial-tile-box" style="background:linear-gradient(180deg,#dcfce7,#86efac)">${POOP_SVG}</div>
       <span style="font-size:18px;font-weight:900;color:#16a34a">➔</span>
       <div class="tutorial-tile-box" style="background:linear-gradient(180deg,#e0f2fe,#bae6fd)">${WAITING_BAG_SVG}</div>`;
+  } else if (cfg.iconType === 'mud') {
+    vis.innerHTML = `<div class="tutorial-tile-box" style="background:linear-gradient(180deg,#fef3c7,#d97706)">${MUD_ICON_SVG}</div>`;
+  } else if (cfg.iconType === 'crate') {
+    vis.innerHTML = `
+      <div class="tutorial-tile-box" style="background:linear-gradient(180deg,#ffedd5,#fb923c)">${CRATE2_SVG}</div>
+      <span style="font-size:18px;font-weight:900;color:#d97706">➔</span>
+      <div class="tutorial-tile-box" style="background:linear-gradient(180deg,#fef3c7,#fbbf24)">${CRATE1_SVG}</div>`;
+  } else if (cfg.iconType === 'burr') {
+    vis.innerHTML = `<div class="tutorial-tile-box" style="background:linear-gradient(180deg,#ecfccb,#a3e635)">${BURR_SVG}</div>`;
   } else if (cfg.iconType === 'portal') {
     vis.innerHTML = `<div style="font-size:40px;line-height:1">🌀</div>`;
   } else {
@@ -366,5 +422,17 @@ function triggerLevelOnboarding() {
   if (cfg.poopCount && cfg.poopStart?.length && !save.seenTips.mech_poop) {
     const [r, c] = cfg.poopStart[0];
     enqueueTutorial('mech_poop', () => getGridCellRect(r, c));
+  }
+  if ((cfg.mud?.length || cfg.mud2?.length) && !save.seenTips.mech_mud) {
+    const [r, c] = (cfg.mud?.[0] || cfg.mud2?.[0]);
+    enqueueTutorial('mech_mud', () => getGridCellRect(r, c));
+  }
+  if ((cfg.crates?.length || cfg.crates2?.length) && !save.seenTips.mech_crate) {
+    const [r, c] = (cfg.crates?.[0] || cfg.crates2?.[0]);
+    enqueueTutorial('mech_crate', () => getGridCellRect(r, c));
+  }
+  if (cfg.burrs?.length && !save.seenTips.mech_burr) {
+    const [r, c] = cfg.burrs[0];
+    enqueueTutorial('mech_burr', () => getGridCellRect(r, c));
   }
 }

@@ -10,7 +10,9 @@ const keyOf = (r, c) => `${r},${c}`;
 const game = {
   levelCfg: LEVELS[0],
   activeChapter: 1,
-  grid: [],       // 7x7 of null or tile { id, r, c, breed, special, lockLevel, isPoop, el }
+  grid: [],       // 7x7 of null or tile { id, r, c, breed, special, lockLevel, isPoop, crateHp, isBurr, el }
+  mudGrid: [],    // 7x7 of 0 | 1 | 2 (mud puddle underlay layers)
+  cellSlots: [],  // 7x7 DOM references to .cell-slot
   voidSet: new Set(),
   portalByExit: new Map(),  // "r,c" -> { entry:[r,c], color }
   portalByEntry: new Map(), // "r,c" -> { exit:[r,c], color }
@@ -20,6 +22,11 @@ const game = {
   score: 0,
   progress: {},   // goalKey -> count collected
   poopsSpawned: 0,
+  burrClearedThisTurn: false,
+  isDailyEvent: false,
+  dailyDateKey: null,
+  movesUsedThisRun: 0,
+  streakBeforeDefeat: 0,
   selected: null,
   isLocked: false,
   isPlaying: false,
@@ -43,22 +50,63 @@ const modalHelp = document.getElementById('modal-help');
 const modalTest = document.getElementById('modal-test');
 
 function isVoid(r, c) { return r < 0 || r >= GRID_SIZE || c < 0 || c >= GRID_SIZE || game.voidSet.has(keyOf(r, c)); }
+function isTileStatic(t) { return !!(t && (t.lockLevel > 0 || t.crateHp > 0 || t.isBurr)); }
 function randomBreed() {
   const pool = game.levelCfg.breeds;
   return pool[Math.floor(Math.random() * pool.length)];
 }
 
+function countBurrsOnBoard() {
+  let n = 0;
+  for (let r = 0; r < GRID_SIZE; r++) for (let c = 0; c < GRID_SIZE; c++) if (game.grid[r]?.[c]?.isBurr) n++;
+  return n;
+}
+
+function countCratesOnBoard() {
+  let n = 0;
+  for (let r = 0; r < GRID_SIZE; r++) for (let c = 0; c < GRID_SIZE; c++) if ((game.grid[r]?.[c]?.crateHp || 0) > 0) n++;
+  return n;
+}
+
+function countMudLayersOnBoard() {
+  let n = 0;
+  for (let r = 0; r < GRID_SIZE; r++) for (let c = 0; c < GRID_SIZE; c++) n += (game.mudGrid[r]?.[c] || 0);
+  return n;
+}
+
+function updateCellMudVisual(r, c) {
+  const slot = game.cellSlots[r]?.[c];
+  if (!slot) return;
+  const lvl = game.mudGrid[r]?.[c] || 0;
+  slot.classList.toggle('mud-1', lvl === 1);
+  slot.classList.toggle('mud-2', lvl >= 2);
+}
+
+function washMudAt(r, c) {
+  const lvl = game.mudGrid[r]?.[c] || 0;
+  if (lvl <= 0) return false;
+  game.mudGrid[r][c] = lvl - 1;
+  updateCellMudVisual(r, c);
+  game.progress.mud = (game.progress.mud || 0) + 1;
+  game.score += 50;
+  spawnParticles(r, c, '#38bdf8', 7);
+  spawnScorePopup(r, c, lvl === 1 ? '💧 Чисто!' : '💧 Смыто!');
+  trackQuestProgress('mud_cleaned', 1);
+  return true;
+}
 
 function reconcileLockGoals() {
   if (!game.grid || game.grid.length === 0) return;
   let remainingLeashes = 0;
   let remainingCollars = 0;
+  let remainingCrates = 0;
   for (let r = 0; r < GRID_SIZE; r++) {
     for (let c = 0; c < GRID_SIZE; c++) {
       const t = game.grid[r]?.[c];
       if (!t) continue;
       if (t.lockLevel >= 2) remainingLeashes++;
       if (t.lockLevel >= 1) remainingCollars++;
+      if ((t.crateHp || 0) > 0) remainingCrates++;
     }
   }
   const goals = game.levelCfg.goals;
@@ -69,6 +117,15 @@ function reconcileLockGoals() {
   if (goals.collars !== undefined) {
     const minDone = Math.max(0, goals.collars - remainingCollars);
     if ((game.progress.collars || 0) < minDone) game.progress.collars = minDone;
+  }
+  if (goals.crates !== undefined) {
+    const minDone = Math.max(0, goals.crates - remainingCrates);
+    if ((game.progress.crates || 0) < minDone) game.progress.crates = minDone;
+  }
+  if (goals.mud !== undefined) {
+    const remainingMud = countMudLayersOnBoard();
+    const minDone = Math.max(0, goals.mud - remainingMud);
+    if ((game.progress.mud || 0) < minDone) game.progress.mud = minDone;
   }
 }
 
@@ -81,6 +138,12 @@ function renderTileInnerHTML(tile) {
   let html = '';
   if (tile.isPoop) {
     html = POOP_SVG;
+  } else if (tile.crateHp >= 2) {
+    html = CRATE2_SVG;
+  } else if (tile.crateHp === 1) {
+    html = CRATE1_SVG;
+  } else if (tile.isBurr) {
+    html = BURR_SVG;
   } else if (tile.special === 'universal') {
     html = UNIVERSAL_SVG;
   } else if (tile.special === 'v_rocket') {
@@ -105,6 +168,12 @@ function applyTileClasses(tile) {
   const cls = ['tile'];
   if (tile.isPoop) {
     cls.push('poop-tile');
+  } else if (tile.crateHp >= 2) {
+    cls.push('crate-tile', 'crate-hp2');
+  } else if (tile.crateHp === 1) {
+    cls.push('crate-tile', 'crate-hp1');
+  } else if (tile.isBurr) {
+    cls.push('burr-tile');
   } else {
     if (tile.breed) cls.push(`breed-${tile.breed}`);
     if (tile.special) {
@@ -158,6 +227,52 @@ function renderPoopExitZone() {
   }
 }
 
+function applyWinStreakBonuses() {
+  const streak = Math.min(3, save.winStreak || 0);
+  if (streak <= 0) return;
+
+  const bonusTypes = streak === 1
+    ? [Math.random() < 0.5 ? 'h_rocket' : 'v_rocket']
+    : streak === 2
+      ? [Math.random() < 0.5 ? 'h_rocket' : 'v_rocket', 'bomb']
+      : [Math.random() < 0.5 ? 'h_rocket' : 'v_rocket', 'bomb', 'universal'];
+
+  const candidates = [];
+  for (let r = 0; r < GRID_SIZE; r++) {
+    for (let c = 0; c < GRID_SIZE; c++) {
+      const t = game.grid[r]?.[c];
+      if (t && t.breed && !t.isPoop && !t.special && !isTileStatic(t)) {
+        candidates.push(t);
+      }
+    }
+  }
+  for (let i = candidates.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+  }
+
+  let placed = 0;
+  for (let i = 0; i < bonusTypes.length && i < candidates.length; i++) {
+    const t = candidates[i];
+    const sp = bonusTypes[i];
+    if (sp === 'universal') {
+      t.breed = null;
+      t.special = 'universal';
+    } else {
+      t.special = sp;
+    }
+    updateTileVisual(t, true);
+    spawnParticles(t.r, t.c, '#facc15', 8);
+    placed++;
+  }
+  if (placed > 0) {
+    setTimeout(() => {
+      audio.sfxStreak();
+      showToast(`🔥 Серия побед ×${save.winStreak}! +${placed} бонус${placed === 1 ? '' : 'а'} на поле!`, 2200);
+    }, 320);
+  }
+}
+
 function buildLevelBoard() {
   const cfg = game.levelCfg;
   game.voidSet = new Set((cfg.voids || []).map(([r, c]) => keyOf(r, c)));
@@ -169,14 +284,20 @@ function buildLevelBoard() {
   });
   game.exitCols = new Set(cfg.exitCols || []);
 
-  // Render 7x7 background slots, voids & portals
+  game.mudGrid = Array.from({ length: GRID_SIZE }, () => Array(GRID_SIZE).fill(0));
+  (cfg.mud || []).forEach(([r, c]) => { if (!isVoid(r, c)) game.mudGrid[r][c] = 1; });
+  (cfg.mud2 || []).forEach(([r, c]) => { if (!isVoid(r, c)) game.mudGrid[r][c] = 2; });
+
+  // Render 7x7 background slots, voids, mud underlays & portals
   const gridBg = document.getElementById('board-grid-bg');
   gridBg.innerHTML = '';
+  game.cellSlots = Array.from({ length: GRID_SIZE }, () => Array(GRID_SIZE).fill(null));
   for (let r = 0; r < GRID_SIZE; r++) {
     for (let c = 0; c < GRID_SIZE; c++) {
       const k = keyOf(r, c);
       const slot = document.createElement('div');
-      slot.className = `cell-slot ${game.voidSet.has(k) ? 'void-cell' : ''}`;
+      const mudLvl = game.mudGrid[r][c];
+      slot.className = `cell-slot ${game.voidSet.has(k) ? 'void-cell' : ''} ${mudLvl === 1 ? 'mud-1' : mudLvl >= 2 ? 'mud-2' : ''}`;
       if (game.portalByEntry.has(k)) {
         const p = game.portalByEntry.get(k);
         slot.innerHTML += `<div class="portal-bar entry ${p.color}">▼</div>`;
@@ -185,6 +306,7 @@ function buildLevelBoard() {
         const p = game.portalByExit.get(k);
         slot.innerHTML += `<div class="portal-bar exit ${p.color}">▼</div>`;
       }
+      game.cellSlots[r][c] = slot;
       gridBg.appendChild(slot);
     }
   }
@@ -198,6 +320,9 @@ function buildLevelBoard() {
   const collarSet = new Set((cfg.collars || []).map(([r, c]) => keyOf(r, c)));
   const leashSet = new Set((cfg.leashes || []).map(([r, c]) => keyOf(r, c)));
   const poopStartSet = new Set((cfg.poopStart || []).map(([r, c]) => keyOf(r, c)));
+  const crate1Set = new Set((cfg.crates || []).map(([r, c]) => keyOf(r, c)));
+  const crate2Set = new Set((cfg.crates2 || []).map(([r, c]) => keyOf(r, c)));
+  const burrSet = new Set((cfg.burrs || []).map(([r, c]) => keyOf(r, c)));
   game.poopsSpawned = 0;
 
   for (let r = 0; r < GRID_SIZE; r++) {
@@ -206,10 +331,25 @@ function buildLevelBoard() {
       if (game.voidSet.has(k)) continue;
 
       if (poopStartSet.has(k)) {
-        const tile = { id: game.nextId++, r, c, breed: null, special: null, lockLevel: 0, isPoop: true, el: null };
+        const tile = { id: game.nextId++, r, c, breed: null, special: null, lockLevel: 0, isPoop: true, crateHp: 0, isBurr: false, el: null };
         game.grid[r][c] = tile;
         createTileElement(tile);
         game.poopsSpawned++;
+        continue;
+      }
+
+      if (crate2Set.has(k) || crate1Set.has(k)) {
+        const hp = crate2Set.has(k) ? 2 : 1;
+        const tile = { id: game.nextId++, r, c, breed: null, special: null, lockLevel: 0, isPoop: false, crateHp: hp, isBurr: false, el: null };
+        game.grid[r][c] = tile;
+        createTileElement(tile);
+        continue;
+      }
+
+      if (burrSet.has(k)) {
+        const tile = { id: game.nextId++, r, c, breed: null, special: null, lockLevel: 0, isPoop: false, crateHp: 0, isBurr: true, el: null };
+        game.grid[r][c] = tile;
+        createTileElement(tile);
         continue;
       }
 
@@ -227,19 +367,22 @@ function buildLevelBoard() {
       );
 
       const lockLevel = leashSet.has(k) ? 2 : collarSet.has(k) ? 1 : 0;
-      const tile = { id: game.nextId++, r, c, breed, special: null, lockLevel, isPoop: false, el: null };
+      const tile = { id: game.nextId++, r, c, breed, special: null, lockLevel, isPoop: false, crateHp: 0, isBurr: false, el: null };
       game.grid[r][c] = tile;
       createTileElement(tile);
     }
   }
 
   if (!findFirstValidMove()) shuffleBoardSilent();
+  applyWinStreakBonuses();
 }
 
 function updateHUD() {
   reconcileLockGoals();
   const cfg = game.levelCfg;
-  document.getElementById('hud-level-title').textContent = `Ур. ${cfg.id}`;
+  const titleEl = document.getElementById('hud-level-title');
+  const streakTag = (save.winStreak || 0) > 0 ? ` 🔥${Math.min(save.winStreak, 99)}` : '';
+  titleEl.textContent = game.isDailyEvent ? `📅 День${streakTag}` : `Ур. ${cfg.id}${streakTag}`;
   document.getElementById('hud-moves').textContent = game.movesLeft;
   document.getElementById('moves-badge').classList.toggle('low', game.movesLeft <= 5);
   document.getElementById('hud-score').textContent = game.score.toLocaleString('ru-RU');
@@ -248,14 +391,18 @@ function updateHUD() {
   const panel = document.getElementById('goals-panel');
   panel.innerHTML = '';
   for (const [gKey, target] of Object.entries(cfg.goals)) {
-    const done = game.progress[gKey] || 0;
-    const rem = Math.max(0, target - done);
+    const rem = gKey === 'burrs'
+      ? countBurrsOnBoard()
+      : Math.max(0, target - (game.progress[gKey] || 0));
 
     let bg = 'linear-gradient(180deg,#f1f5f9,#cbd5e1)';
     let iconSvg = '';
     if (gKey === 'collars') { bg = 'linear-gradient(180deg,#fee2e2,#fca5a5)'; iconSvg = COLLAR_ICON_SVG; }
     else if (gKey === 'leashes') { bg = 'linear-gradient(180deg,#fef3c7,#fcd34d)'; iconSvg = LEASH_ICON_SVG; }
     else if (gKey === 'poops') { bg = 'linear-gradient(180deg,#dcfce7,#86efac)'; iconSvg = POOP_SVG; }
+    else if (gKey === 'mud') { bg = 'linear-gradient(180deg,#fef3c7,#d97706)'; iconSvg = MUD_ICON_SVG; }
+    else if (gKey === 'crates') { bg = 'linear-gradient(180deg,#ffedd5,#fb923c)'; iconSvg = CRATE2_SVG; }
+    else if (gKey === 'burrs') { bg = 'linear-gradient(180deg,#ecfccb,#a3e635)'; iconSvg = BURR_SVG; }
     else if (BREED_INFO[gKey]) { bg = BREED_INFO[gKey].grad; iconSvg = BASE_SVGS[gKey]; }
 
     const item = document.createElement('div');
@@ -399,6 +546,8 @@ function pickSeekerTargets(count = 1, excludeKeys = new Set()) {
   const needBreed = (b) => b && goals[b] !== undefined && (game.progress[b] || 0) < goals[b];
   const needLeash = goals.leashes !== undefined && (game.progress.leashes || 0) < goals.leashes;
   const needCollar = goals.collars !== undefined && (game.progress.collars || 0) < goals.collars;
+  const needCrate = goals.crates !== undefined && (game.progress.crates || 0) < goals.crates;
+  const needMud = goals.mud !== undefined && countMudLayersOnBoard() > 0;
 
   for (let r = 0; r < GRID_SIZE; r++) {
     for (let c = 0; c < GRID_SIZE; c++) {
@@ -408,8 +557,11 @@ function pickSeekerTargets(count = 1, excludeKeys = new Set()) {
       if (!t || t.isPoop) continue;
 
       if (r > 0 && game.grid[r - 1]?.[c]?.isPoop) buckets[0].push({ r, c });
+      else if (t.isBurr) buckets[1].push({ r, c });
+      else if ((t.crateHp || 0) > 0) buckets[needCrate ? 1 : 2].push({ r, c });
       else if (t.lockLevel === 2) buckets[needLeash ? 1 : 2].push({ r, c });
       else if (t.lockLevel === 1) buckets[needCollar ? 1 : 2].push({ r, c });
+      else if (needMud && (game.mudGrid[r]?.[c] || 0) > 0) buckets[2].push({ r, c });
       else if (needBreed(t.breed)) buckets[3].push({ r, c });
       else buckets[4].push({ r, c });
     }
@@ -569,7 +721,7 @@ async function resolveClusters(clusters, combo, swapFrom = null, swapTo = null) 
   const activationQueue = [];
 
   for (const cluster of clusters) {
-const hasLen5 = cluster.runs.some(run => run.dir !== 'sq' && run.len >= 5);
+    const hasLen5 = cluster.runs.some(run => run.dir !== 'sq' && run.len >= 5);
     const hRuns = cluster.runs.filter(run => run.dir === 'h');
     const vRuns = cluster.runs.filter(run => run.dir === 'v');
     const hasSquare = cluster.runs.some(run => run.dir === 'sq');
@@ -599,37 +751,63 @@ const hasLen5 = cluster.runs.some(run => run.dir !== 'sq' && run.len >= 5);
     for (const pt of cluster.cells) {
       const k = keyOf(pt.r, pt.c);
       const existing = game.grid[pt.r][pt.c];
-if (existing && existing.special && existing.special !== 'universal' && existing.lockLevel === 0) {
+      if (existing && existing.special && existing.special !== 'universal' && existing.lockLevel === 0) {
         activationQueue.push({ r: pt.r, c: pt.c, special: existing.special, breed: existing.breed });
-      }      
+      }
       toHit.add(k);
+
+      // Adjacent matches damage crates and burrs (once per wave)
+      for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+        const nr = pt.r + dr, nc = pt.c + dc;
+        if (isVoid(nr, nc)) continue;
+        const adj = game.grid[nr]?.[nc];
+        if (adj && ((adj.crateHp || 0) > 0 || adj.isBurr)) {
+          toHit.add(keyOf(nr, nc));
+        }
+      }
     }
   }
 
   for (const k of spawnsMap.keys()) toHit.delete(k);
 
+  const hadSpecial = activationQueue.length > 0;
   await expandActivationQueue(activationQueue, toHit, spawnsMap);
-  await hitCoordinatesSet(toHit, combo);
+  await hitCoordinatesSet(toHit, combo, hadSpecial);
+
+  if (combo >= 3) {
+    const comboBonus = 100 * combo;
+    game.score += comboBonus;
+    const label = combo >= 5 ? `🌟 ЛЕГЕНДА СТАИ ×${combo}! +${comboBonus}`
+      : combo === 4 ? `⚡ АЛЬФА-ВОЛНА ×4! +${comboBonus}`
+      : `🔥 ГАВ-КОМБО ×3! +${comboBonus}`;
+    showToast(label, 1400);
+  }
 
   if (spawnsMap.size > 0) {
+    let washedOnSpawn = false;
     for (const sp of spawnsMap.values()) {
+      if (washMudAt(sp.r, sp.c)) washedOnSpawn = true;
       const existing = game.grid[sp.r][sp.c];
       if (existing) {
         existing.breed = sp.breed;
         existing.special = sp.special;
         existing.lockLevel = 0;
+        existing.crateHp = 0;
+        existing.isBurr = false;
         updateTileVisual(existing, true);
       } else {
-        const tile = { id: game.nextId++, r: sp.r, c: sp.c, breed: sp.breed, special: sp.special, lockLevel: 0, isPoop: false, el: null };
+        const tile = { id: game.nextId++, r: sp.r, c: sp.c, breed: sp.breed, special: sp.special, lockLevel: 0, isPoop: false, crateHp: 0, isBurr: false, el: null };
         game.grid[sp.r][sp.c] = tile;
         createTileElement(tile);
         tile.el.classList.add('just-spawned');
         setTimeout(() => tile.el?.classList.remove('just-spawned'), 460);
       }
       spawnParticles(sp.r, sp.c, '#facc15', 10);
-      const suffix = sp.special === 'v_rocket' ? ' ▲▼' : sp.special === 'h_rocket' ? ' ◀▶' : sp.special === 'bomb' ? ' 💥' : sp.special === 'seeker' ? ' 🎯' : '';      const calloutText = sp.special === 'universal' ? 'РАДУЖНАЯ КОСТОЧКА! 🌈' : `${BREED_INFO[sp.breed].callout}${suffix}`;
+      const suffix = sp.special === 'v_rocket' ? ' ▲▼' : sp.special === 'h_rocket' ? ' ◀▶' : sp.special === 'bomb' ? ' 💥' : sp.special === 'seeker' ? ' 🎯' : '';
+      const calloutText = sp.special === 'universal' ? 'РАДУЖНАЯ КОСТОЧКА! 🌈' : `${BREED_INFO[sp.breed].callout}${suffix}`;
       spawnEvoCallout(sp.r, sp.c, calloutText);
     }
+    if (washedOnSpawn) audio.sfxSplash();
     reconcileLockGoals();
     updateHUD();
     trackQuestProgress('alphas_created', spawnsMap.size);
@@ -698,7 +876,7 @@ async function expandActivationQueue(activationQueue, toHit, protectedSpawnsMap 
         if (protectedSpawnsMap.has(pk) || isVoid(pt.r, pt.c)) continue;
         toHit.add(pk);
         const cell = game.grid[pt.r][pt.c];
-        if (cell && !cell.isPoop && cell.lockLevel === 0 && cell.special && cell.special !== 'universal' && !triggered.has(pk)) {
+        if (cell && !cell.isPoop && !isTileStatic(cell) && cell.special && cell.special !== 'universal' && !triggered.has(pk)) {
           activationQueue.push({ r: pt.r, c: pt.c, special: cell.special, breed: cell.breed });
         }
       }
@@ -706,31 +884,99 @@ async function expandActivationQueue(activationQueue, toHit, protectedSpawnsMap 
 
     if (waveDelay > 0) await sleep(waveDelay);
   }
-}/**
+}
+
+/**
  * Applies 1 hit to every tile in coordSet:
  * - Poop tiles are IMMUNE to destruction!
+ * - Burrs (1 HP) are destroyed & stop burr spread for this turn.
+ * - Crates (2 HP -> 1 HP -> Destroyed) crack or smash open.
  * - Locked tiles (Leash 2 -> Collar 1 -> Free 0) lose 1 lock layer without destroying the dog inside!
- * - Unlocked tiles are popped & scored.
+ * - Unlocked tiles are popped, scored, and wash 1 mud layer underneath!
  */
-async function hitCoordinatesSet(coordSet, combo = 1) {
+async function hitCoordinatesSet(coordSet, combo = 1, washSpecialMud = false) {
   const toPop = [];
   const damagedLocks = [];
+  const damagedCrates = [];
+  const damagedBurrs = [];
+  const extraMudCoords = [];
 
   for (const k of coordSet) {
     const [r, c] = k.split(',').map(Number);
+    if (isVoid(r, c)) continue;
     const t = game.grid[r]?.[c];
-    if (!t || t.isPoop) continue; // Poop is immune to matches/explosions!
+    if (!t) {
+      if (washSpecialMud && (game.mudGrid[r]?.[c] || 0) > 0) extraMudCoords.push({ r, c });
+      continue;
+    }
+    if (t.isPoop) {
+      if (washSpecialMud && (game.mudGrid[r]?.[c] || 0) > 0) extraMudCoords.push({ r, c });
+      continue; // Poop is immune to matches/explosions!
+    }
 
-    if (t.lockLevel > 0) {
+    if (t.isBurr) {
+      damagedBurrs.push(t);
+    } else if ((t.crateHp || 0) > 0) {
+      damagedCrates.push(t);
+    } else if (t.lockLevel > 0) {
       damagedLocks.push(t);
     } else {
       toPop.push(t);
     }
   }
 
-  if (toPop.length === 0 && damagedLocks.length === 0) return;
+  if (toPop.length === 0 && damagedLocks.length === 0 && damagedCrates.length === 0 && damagedBurrs.length === 0 && extraMudCoords.length === 0) return;
 
-  // 1. Damage locks (Leash -> Collar -> Free)
+  const removedEls = [];
+
+  // 1. Destroy burrs
+  if (damagedBurrs.length > 0) {
+    game.burrClearedThisTurn = true;
+    audio.sfxBurrCut();
+    haptic('medium');
+    for (const t of damagedBurrs) {
+      game.grid[t.r][t.c] = null;
+      game.progress.burrs = (game.progress.burrs || 0) + 1;
+      game.score += 80;
+      if (t.el) {
+        t.el.classList.add('popping');
+        removedEls.push(t.el);
+      }
+      spawnParticles(t.r, t.c, '#84cc16', 9);
+      spawnScorePopup(t.r, t.c, '🌿 Убран!');
+    }
+    trackQuestProgress('burrs_cleared', damagedBurrs.length);
+  }
+
+  // 2. Damage / smash crates
+  if (damagedCrates.length > 0) {
+    audio.sfxCrateBreak();
+    haptic('medium');
+    let brokenCount = 0;
+    for (const t of damagedCrates) {
+      t.crateHp -= 1;
+      if (t.crateHp <= 0) {
+        brokenCount++;
+        game.grid[t.r][t.c] = null;
+        game.progress.crates = (game.progress.crates || 0) + 1;
+        game.score += 90;
+        if (t.el) {
+          t.el.classList.add('popping');
+          removedEls.push(t.el);
+        }
+        spawnParticles(t.r, t.c, '#f59e0b', 10);
+        spawnScorePopup(t.r, t.c, '📦 Разбит!');
+      } else {
+        game.score += 45;
+        spawnParticles(t.r, t.c, '#d97706', 6);
+        spawnScorePopup(t.r, t.c, 'Трещина!');
+        updateTileVisual(t, true);
+      }
+    }
+    if (brokenCount > 0) trackQuestProgress('crates_broken', brokenCount);
+  }
+
+  // 3. Damage locks (Leash -> Collar -> Free)
   if (damagedLocks.length > 0) {
     audio.sfxSnap();
     haptic('medium');
@@ -752,8 +998,8 @@ async function hitCoordinatesSet(coordSet, combo = 1) {
     trackQuestProgress('locks_broken', damagedLocks.length);
   }
 
-  // 2. Pop unlocked tiles
- // 2. Pop unlocked tiles
+  // 4. Pop unlocked tiles & wash mud underneath
+  let washedAnyMud = false;
   if (toPop.length > 0) {
     for (const t of toPop) if (t.el) t.el.classList.add('matching');
     audio.sfxMatch(combo);
@@ -768,9 +1014,11 @@ async function hitCoordinatesSet(coordSet, combo = 1) {
       if (t.breed) {
         game.progress[t.breed] = (game.progress[t.breed] || 0) + 1;
       }
+      if (washMudAt(t.r, t.c)) washedAnyMud = true;
       if (t.el) {
         t.el.classList.remove('matching');
         t.el.classList.add('popping');
+        removedEls.push(t.el);
       }
       spawnParticles(t.r, t.c, t.breed ? BREED_INFO[t.breed].particle : '#facc15', 7);
       game.grid[t.r][t.c] = null;
@@ -780,10 +1028,15 @@ async function hitCoordinatesSet(coordSet, combo = 1) {
     trackQuestProgress('dogs_collected', toPop.length);
   }
 
+  for (const pt of extraMudCoords) {
+    if (washMudAt(pt.r, pt.c)) washedAnyMud = true;
+  }
+  if (washedAnyMud) audio.sfxSplash();
+
   reconcileLockGoals();
   updateHUD();
   await sleep(210);
-  for (const t of toPop) if (t.el) t.el.remove();
+  for (const el of removedEls) el.remove();
 }
 
 /**
@@ -802,7 +1055,7 @@ async function handleSpecialComboSwap(t1, t2, destPos) {
     const allCells = new Set();
     for (let r = 0; r < GRID_SIZE; r++) for (let c = 0; c < GRID_SIZE; c++) if (game.grid[r][c]) allCells.add(keyOf(r, c));
     await sleep(260);
-    await hitCoordinatesSet(allCells, 4);
+    await hitCoordinatesSet(allCells, 4, true);
     return;
   }
 
@@ -828,7 +1081,7 @@ async function handleSpecialComboSwap(t1, t2, destPos) {
         }
       }
       await expandActivationQueue(actQueue, toHit);
-      await hitCoordinatesSet(toHit, 3);
+      await hitCoordinatesSet(toHit, 3, true);
       return;
     }
 
@@ -862,7 +1115,7 @@ async function handleSpecialComboSwap(t1, t2, destPos) {
     const actQueue = [];
     for (const item of transformed) { toHit.add(keyOf(item.r, item.c)); actQueue.push(item); }
     await expandActivationQueue(actQueue, toHit);
-    await hitCoordinatesSet(toHit, 3);
+    await hitCoordinatesSet(toHit, 3, true);
     return;
   }
 
@@ -885,7 +1138,7 @@ async function handleSpecialComboSwap(t1, t2, destPos) {
       if (cell && cell !== t1 && cell !== t2 && !cell.isPoop && cell.lockLevel === 0 && cell.special && cell.special !== 'universal') actQueue.push({ r, c, special: cell.special });
     }
     await expandActivationQueue(actQueue, toHit);
-    await hitCoordinatesSet(toHit, 3);
+    await hitCoordinatesSet(toHit, 3, true);
     return;
   }
 
@@ -905,7 +1158,7 @@ async function handleSpecialComboSwap(t1, t2, destPos) {
       if (cell && cell !== t1 && cell !== t2 && !cell.isPoop && cell.lockLevel === 0 && cell.special && cell.special !== 'universal') actQueue.push({ r, c, special: cell.special });
     }
     await expandActivationQueue(actQueue, toHit);
-    await hitCoordinatesSet(toHit, 3);
+    await hitCoordinatesSet(toHit, 3, true);
     return;
   }
 
@@ -927,7 +1180,7 @@ async function handleSpecialComboSwap(t1, t2, destPos) {
       if (cell && cell !== t1 && cell !== t2 && !cell.isPoop && cell.lockLevel === 0 && cell.special && cell.special !== 'universal') actQueue.push({ r, c, special: cell.special });
     }
     await expandActivationQueue(actQueue, toHit);
-    await hitCoordinatesSet(toHit, 3);
+    await hitCoordinatesSet(toHit, 3, true);
   }
   // 6. Seeker + Seeker -> 3 самонаводящиеся ищейки
   if (s1 === 'seeker' && s2 === 'seeker') {
@@ -949,7 +1202,7 @@ async function handleSpecialComboSwap(t1, t2, destPos) {
     });
     if (targets.length > 0) await sleep(670 + (targets.length - 1) * 70);
     await expandActivationQueue(actQueue, toHit);
-    await hitCoordinatesSet(toHit, 3);
+    await hitCoordinatesSet(toHit, 3, true);
     return;
   }
 
@@ -971,21 +1224,24 @@ async function handleSpecialComboSwap(t1, t2, destPos) {
       actQueue.push({ r: tgt.r, c: tgt.c, special: payload, breed: seekerTile.breed });
     }
     await expandActivationQueue(actQueue, toHit);
-    await hitCoordinatesSet(toHit, 3);
+    await hitCoordinatesSet(toHit, 3, true);
   }
 }
 
 async function activateSingleSpecial(r, c) {
   if (game.isLocked || !game.isPlaying) return;
   const tile = game.grid[r][c];
-  if (!tile || tile.lockLevel > 0 || !tile.special || tile.special === 'universal') return;
+  if (!tile || isTileStatic(tile) || !tile.special || tile.special === 'universal') return;
   game.isLocked = true; clearHint(); clearSelection();
   try {
+    game.burrClearedThisTurn = false;
+    game.movesUsedThisRun++;
     game.movesLeft--; updateHUD();
     const toHit = new Set([keyOf(r, c)]);
-    await expandActivationQueue([{ r, c, special: tile.special, breed: tile.breed }], toHit);    await hitCoordinatesSet(toHit, 2);
+    await expandActivationQueue([{ r, c, special: tile.special, breed: tile.breed }], toHit);
+    await hitCoordinatesSet(toHit, 2, true);
     await runGravityAndCascades(2);
-    await postMoveChecks();
+    await postMoveChecks(true);
   } finally {
     game.isLocked = false;
     if (game.isPlaying) scheduleAutoHint();
@@ -1011,10 +1267,10 @@ async function applyGravityAndRefill() {
       for (let c = 0; c < GRID_SIZE; c++) {
         if (isVoid(r, c) || game.grid[r][c] !== null) continue;
 
-        // Check if directly above is a valid unlocked tile
+        // Check if directly above is a valid unlocked movable tile
         if (r > 0 && !isVoid(r - 1, c)) {
           const above = game.grid[r - 1][c];
-          if (above && above.lockLevel === 0) {
+          if (above && !isTileStatic(above)) {
             game.grid[r][c] = above;
             game.grid[r - 1][c] = null;
             above.r = r; above.c = c;
@@ -1029,7 +1285,7 @@ async function applyGravityAndRefill() {
         if (game.portalByExit.has(k) && (r === 0 || isVoid(r - 1, c))) {
           const { entry } = game.portalByExit.get(k);
           const src = game.grid[entry[0]][entry[1]];
-          if (src && src.lockLevel === 0) {
+          if (src && !isTileStatic(src)) {
             game.grid[r][c] = src;
             game.grid[entry[0]][entry[1]] = null;
             src.r = r; src.c = c;
@@ -1053,8 +1309,8 @@ async function applyGravityAndRefill() {
             game.exitCols.has(c);
 
           const tile = needMorePoop
-            ? { id: game.nextId++, r: 0, c, breed: null, special: null, lockLevel: 0, isPoop: true, el: null }
-            : { id: game.nextId++, r: 0, c, breed: randomBreed(), special: null, lockLevel: 0, isPoop: false, el: null };
+            ? { id: game.nextId++, r: 0, c, breed: null, special: null, lockLevel: 0, isPoop: true, crateHp: 0, isBurr: false, el: null }
+            : { id: game.nextId++, r: 0, c, breed: randomBreed(), special: null, lockLevel: 0, isPoop: false, crateHp: 0, isBurr: false, el: null };
 
           if (needMorePoop) game.poopsSpawned++;
           game.grid[0][c] = tile;
@@ -1069,20 +1325,20 @@ async function applyGravityAndRefill() {
       }
     }
 
-    // Diagonal slide around locked/void cells if still empty below
+    // Diagonal slide around static/void cells if still empty below
     if (!stepMoved) {
       for (let r = GRID_SIZE - 1; r >= 1; r--) {
         for (let c = 0; c < GRID_SIZE; c++) {
           if (isVoid(r, c) || game.grid[r][c] !== null) continue;
-          // Only slide diagonally if directly above is blocked (void or locked)
-          const blockedAbove = isVoid(r - 1, c) || (game.grid[r - 1][c] && game.grid[r - 1][c].lockLevel > 0);
+          // Only slide diagonally if directly above is blocked (void or static obstacle)
+          const blockedAbove = isVoid(r - 1, c) || isTileStatic(game.grid[r - 1][c]);
           if (!blockedAbove) continue;
 
           const diagCols = Math.random() < 0.5 ? [c - 1, c + 1] : [c + 1, c - 1];
           for (const dc of diagCols) {
             if (!isVoid(r - 1, dc)) {
               const diag = game.grid[r - 1][dc];
-              if (diag && diag.lockLevel === 0) {
+              if (diag && !isTileStatic(diag)) {
                 game.grid[r][c] = diag;
                 game.grid[r - 1][dc] = null;
                 diag.r = r; diag.c = c;
@@ -1167,9 +1423,12 @@ async function performSwap(r1, c1, r2, c2) {
   const t1 = game.grid[r1]?.[c1], t2 = game.grid[r2]?.[c2];
   if (!t1 || !t2) return;
 
-  if (t1.lockLevel > 0 || t2.lockLevel > 0) {
+  if (isTileStatic(t1) || isTileStatic(t2)) {
     audio.sfxInvalid(); haptic('error');
-    showToast('Сначала сними ошейник/поводок!', 1100);
+    const msg = (t1.crateHp || t2.crateHp) ? 'Ящик разбивается соседним совпадением или взрывом!'
+      : (t1.isBurr || t2.isBurr) ? 'Репейник убирается соседним совпадением или взрывом!'
+      : 'Сначала сними ошейник/поводок!';
+    showToast(msg, 1300);
     clearSelection();
     return;
   }
@@ -1186,10 +1445,12 @@ async function performSwap(r1, c1, r2, c2) {
       (t1.special === 'universal' || t2.special === 'universal' || (t1.special && t2.special));
 
     if (canSpecialCombo) {
+      game.burrClearedThisTurn = false;
+      game.movesUsedThisRun++;
       game.movesLeft--; updateHUD();
       await handleSpecialComboSwap(t1, t2, { r: r2, c: c2 });
       await runGravityAndCascades(2);
-      await postMoveChecks();
+      await postMoveChecks(true);
       return;
     }
 
@@ -1199,6 +1460,8 @@ async function performSwap(r1, c1, r2, c2) {
       (t2.special && t2.special !== 'universal') ? t2 : null;
 
     if (singleSpecial) {
+      game.burrClearedThisTurn = false;
+      game.movesUsedThisRun++;
       game.movesLeft--; updateHUD();
       const toHit = new Set([keyOf(singleSpecial.r, singleSpecial.c)]);
       await expandActivationQueue([{
@@ -1207,9 +1470,9 @@ async function performSwap(r1, c1, r2, c2) {
         special: singleSpecial.special,
         breed: singleSpecial.breed
       }], toHit);
-      await hitCoordinatesSet(toHit, 2);
+      await hitCoordinatesSet(toHit, 2, true);
       await runGravityAndCascades(2);
-      await postMoveChecks();
+      await postMoveChecks(true);
       return;
     }
 
@@ -1223,10 +1486,12 @@ async function performSwap(r1, c1, r2, c2) {
       return;
     }
 
+    game.burrClearedThisTurn = false;
+    game.movesUsedThisRun++;
     game.movesLeft--; updateHUD();
     await resolveClusters(clusters, 1, { r: r1, c: c1 }, { r: r2, c: c2 });
     await runGravityAndCascades(2);
-    await postMoveChecks();
+    await postMoveChecks(true);
   } finally {
     game.isLocked = false;
     if (game.isPlaying) scheduleAutoHint();
@@ -1238,12 +1503,12 @@ function findFirstValidMove() {
   for (let r = 0; r < GRID_SIZE; r++) {
     for (let c = 0; c < GRID_SIZE; c++) {
       const t1 = game.grid[r][c];
-      if (!t1 || t1.lockLevel > 0) continue;
+      if (!t1 || isTileStatic(t1)) continue;
       for (const [dr, dc] of dirs) {
         const nr = r + dr, nc = c + dc;
         if (isVoid(nr, nc)) continue;
         const t2 = game.grid[nr][nc];
-        if (!t2 || t2.lockLevel > 0) continue;
+        if (!t2 || isTileStatic(t2)) continue;
         // Любая спецфишка рядом с любым псом — всегда рабочий ход
         if (!t1.isPoop && !t2.isPoop && (t1.special || t2.special)) {
           return [{ r, c }, { r: nr, c: nc }];
@@ -1263,7 +1528,7 @@ function shuffleBoardSilent() {
   for (let r = 0; r < GRID_SIZE; r++) {
     for (let c = 0; c < GRID_SIZE; c++) {
       const t = game.grid[r][c];
-      if (t && !t.isPoop && !t.special && t.lockLevel === 0) normals.push(t);
+      if (t && !t.isPoop && !t.special && !isTileStatic(t)) normals.push(t);
     }
   }
   let tries = 0;
@@ -1283,7 +1548,7 @@ async function shuffleBoardAnimated(isManualTest = false) {
   for (let r = 0; r < GRID_SIZE; r++) {
     for (let c = 0; c < GRID_SIZE; c++) {
       const t = game.grid[r][c];
-      if (t && !t.isPoop && !t.special && t.lockLevel === 0) {
+      if (t && !t.isPoop && !t.special && !isTileStatic(t)) {
         normals.push(t);
         slots.push({ r, c });
       }
@@ -1420,17 +1685,63 @@ function showHint() {
   pair.forEach(({ r, c }) => game.grid[r]?.[c]?.el?.classList.add('hint'));
 }
 
+async function spreadBurrIfNeeded() {
+  if (game.burrClearedThisTurn) return;
+  const burrCount = countBurrsOnBoard();
+  if (burrCount === 0 || burrCount >= 18) return;
+
+  const candidates = [];
+  const seen = new Set();
+  for (let r = 0; r < GRID_SIZE; r++) {
+    for (let c = 0; c < GRID_SIZE; c++) {
+      if (!game.grid[r]?.[c]?.isBurr) continue;
+      for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+        const nr = r + dr, nc = c + dc;
+        const nk = keyOf(nr, nc);
+        if (isVoid(nr, nc) || seen.has(nk)) continue;
+        const t = game.grid[nr]?.[nc];
+        if (t && t.breed && !t.isPoop && !t.special && !isTileStatic(t)) {
+          seen.add(nk);
+          candidates.push(t);
+        }
+      }
+    }
+  }
+  if (candidates.length === 0) return;
+
+  const target = candidates[Math.floor(Math.random() * candidates.length)];
+  target.breed = null;
+  target.special = null;
+  target.lockLevel = 0;
+  target.crateHp = 0;
+  target.isBurr = true;
+  updateTileVisual(target, true);
+  audio.sfxBurrSpread();
+  haptic('light');
+  spawnParticles(target.r, target.c, '#65a30d', 8);
+  spawnEvoCallout(target.r, target.c, 'Репейник! 🌿');
+  await sleep(220);
+}
+
 function areAllGoalsComplete() {
   for (const [k, target] of Object.entries(game.levelCfg.goals)) {
-    if ((game.progress[k] || 0) < target) return false;
+    if (k === 'burrs') {
+      if (countBurrsOnBoard() > 0) return false;
+    } else if ((game.progress[k] || 0) < target) {
+      return false;
+    }
   }
   return true;
 }
 
-async function postMoveChecks() {
+async function postMoveChecks(fromPlayerMove = false) {
   reconcileLockGoals();
   updateHUD();
   if (areAllGoalsComplete()) { await handleVictory(); return; }
+  if (fromPlayerMove) {
+    await spreadBurrIfNeeded();
+    updateHUD();
+  }
   if (game.movesLeft <= 0) { handleDefeat(); return; }
   if (!findFirstValidMove()) { await sleep(240); await shuffleBoardAnimated(false); }
 }
@@ -1450,15 +1761,52 @@ async function handleVictory() {
   if (game.score >= cfg.stars[2]) stars = 3;
   else if (game.score >= cfg.stars[1]) stars = 2;
 
-  const prevStars = save.stars[cfg.id] || 0;
-  if (stars > prevStars) save.stars[cfg.id] = stars;
   if (game.score > save.bestScore) save.bestScore = game.score;
-  if (cfg.id < LEVELS.length && save.maxUnlocked < cfg.id + 1) save.maxUnlocked = cfg.id + 1;
-  persistSave();
 
-  const coinsEarned = awardLevelCoins(cfg.id, stars, prevStars);
-  trackQuestProgress('levels_won', 1);
-  trackQuestProgress('stars_earned', 1); // triggers badge/notification check
+  let modalTitle = `Уровень ${cfg.id} пройден!`;
+  let modalSub = 'Альфа-стая в восторге! 🐾';
+  let bonusText = '';
+  let showNextBtn = false;
+
+  if (game.isDailyEvent) {
+    const dailyResult = typeof completeDailyEvent === 'function'
+      ? completeDailyEvent(stars, game.dailyDateKey)
+      : { coins: 150, boosterName: null, alreadyDone: false, streak: 1, streakBonus: false };
+    persistSave();
+    trackQuestProgress('levels_won', 1);
+
+    modalTitle = 'Прогулка дня пройдена! 📅';
+    modalSub = dailyResult.alreadyDone
+      ? `Отличная тренировка! Серия событий: 🔥 ${dailyResult.streak}`
+      : `Сундук дня открыт! Серия событий: 🔥 ${dailyResult.streak}`;
+    const rewardParts = [];
+    if (moveBonus > 0) rewardParts.push(`Бонус за ходы: +${moveBonus}`);
+    if (dailyResult.coins > 0) rewardParts.push(`+${dailyResult.coins} 🪙`);
+    if (dailyResult.boosterName) rewardParts.push(`+1 ${dailyResult.boosterName}`);
+    if (dailyResult.streakBonus) rewardParts.push('Бонус серии: +1 💣!');
+    bonusText = rewardParts.join(' • ');
+    showNextBtn = false;
+  } else {
+    const prevStars = save.stars[cfg.id] || 0;
+    if (stars > prevStars) save.stars[cfg.id] = stars;
+    if (cfg.id < LEVELS.length && save.maxUnlocked < cfg.id + 1) save.maxUnlocked = cfg.id + 1;
+    save.winStreak = (save.winStreak || 0) + 1;
+    persistSave();
+
+    const coinsEarned = awardLevelCoins(cfg.id, stars, prevStars);
+    trackQuestProgress('levels_won', 1);
+    trackQuestProgress('stars_earned', 1);
+
+    modalSub = cfg.id === LEVELS.length
+      ? `ПОЗДРАВЛЯЕМ! Все ${LEVELS.length} уровней пройдены! 🏆`
+      : save.winStreak >= 2
+        ? `Серия побед 🔥 ×${save.winStreak}! Бонус на следующем уровне!`
+        : 'Альфа-стая в восторге! 🐾';
+    bonusText = moveBonus > 0
+      ? `Бонус за ходы: +${moveBonus} • Награда: +${coinsEarned} 🪙`
+      : `Награда: +${coinsEarned} 🪙`;
+    showNextBtn = cfg.id < LEVELS.length;
+  }
 
   audio.sfxVictory(); haptic('success'); launchConfetti();
 
@@ -1469,15 +1817,11 @@ async function handleVictory() {
   document.getElementById('modal-score-box').style.display = 'block';
   document.getElementById('btn-modal-continue').style.display = 'none';
 
-  document.getElementById('modal-title').textContent = `Уровень ${cfg.id} пройден!`;
-  document.getElementById('modal-sub').textContent = cfg.id === LEVELS.length
-    ? `ПОЗДРАВЛЯЕМ! Все ${LEVELS.length} уровней пройдены! 🏆`
-    : 'Альфа-стая в восторге! 🐾';
+  document.getElementById('modal-title').textContent = modalTitle;
+  document.getElementById('modal-sub').textContent = modalSub;
   document.getElementById('modal-score').textContent = game.score.toLocaleString('ru-RU');
-  document.getElementById('modal-bonus').textContent = moveBonus > 0
-    ? `Бонус за ходы: +${moveBonus} • Награда: +${coinsEarned} 🪙`
-    : `Награда: +${coinsEarned} 🪙`;
-  document.getElementById('btn-modal-next').style.display = cfg.id < LEVELS.length ? 'block' : 'none';
+  document.getElementById('modal-bonus').textContent = bonusText;
+  document.getElementById('btn-modal-next').style.display = showNextBtn ? 'block' : 'none';
   const replayBtn = document.getElementById('btn-modal-replay');
   replayBtn.className = 'btn-white-3d';
   replayBtn.style.cssText = '';
@@ -1490,6 +1834,13 @@ async function handleVictory() {
 function handleDefeat() {
   game.isPlaying = false; clearHint(); cancelActiveBooster();
   reconcileLockGoals();
+  if (!game.isDailyEvent) {
+    game.streakBeforeDefeat = save.winStreak || 0;
+    if (save.winStreak > 0) {
+      save.winStreak = 0;
+      persistSave();
+    }
+  }
   audio.sfxDefeat(); haptic('error');
 
   const puppyWrap = document.getElementById('defeat-puppy-wrap');
@@ -1503,8 +1854,9 @@ function handleDefeat() {
   const remWrap = document.getElementById('defeat-goals-rem');
   remWrap.innerHTML = '';
   for (const [gKey, target] of Object.entries(game.levelCfg.goals)) {
-    const done = game.progress[gKey] || 0;
-    const rem = Math.max(0, target - done);
+    const rem = gKey === 'burrs'
+      ? countBurrsOnBoard()
+      : Math.max(0, target - (game.progress[gKey] || 0));
     const meta = getGoalMeta(gKey);
     const chip = document.createElement('div');
     chip.className = 'target-item';
@@ -1518,7 +1870,9 @@ function handleDefeat() {
   document.getElementById('modal-stars').style.display = 'none';
   document.getElementById('modal-score-box').style.display = 'block';
   document.getElementById('modal-title').textContent = 'Ходы закончились...';
-  document.getElementById('modal-sub').textContent = `Уровень ${game.levelCfg.id} • «${game.levelCfg.name}»`;
+  document.getElementById('modal-sub').textContent = game.isDailyEvent
+    ? `Событие дня • «${game.levelCfg.name}»`
+    : `Уровень ${game.levelCfg.id} • «${game.levelCfg.name}»`;
   document.getElementById('modal-score').textContent = game.score.toLocaleString('ru-RU');
   document.getElementById('modal-bonus').textContent = '';
   document.getElementById('btn-modal-next').style.display = 'none';
@@ -1622,7 +1976,7 @@ async function onBoosterClick(id) {
     const banner = document.getElementById('booster-target-banner');
     if (banner) {
       const textEl = document.getElementById('booster-target-text');
-if (id === 'bite') textEl.textContent = 'Нажми на любую собаку или ошейник — КУСЬ!';
+      if (id === 'bite') textEl.textContent = 'Нажми на собаку, ошейник, ящик или репейник — КУСЬ!';
       else if (id === 'bomb') textEl.textContent = '💣 Нажми на центр взрыва 3×3';
       else if (id === 'paw') textEl.textContent = '🐾 Выбери 1-й блок (или свайпни соседний)';
       banner.classList.add('show');
@@ -1654,10 +2008,10 @@ async function executePawSwap(r1, c1, r2, c2) {
   const t2 = game.grid[r2]?.[c2];
   if (!t1 || !t2) return;
 
-  if (t1.lockLevel > 0 || t2.lockLevel > 0) {
+  if (isTileStatic(t1) || isTileStatic(t2)) {
     audio.sfxInvalid();
     haptic('error');
-    showToast('Собака на привязи! Сначала сними ошейник или поводок.', 1600);
+    showToast('Этот блок нельзя двигать! Сначала убери препятствие.', 1600);
     return;
   }
 
@@ -1696,7 +2050,7 @@ async function executePawSwap(r1, c1, r2, c2) {
     if (canSpecialCombo) {
       await handleSpecialComboSwap(t1, t2, { r: r2, c: c2 });
       await runGravityAndCascades(2);
-      await postMoveChecks();
+      await postMoveChecks(false);
       return;
     }
 
@@ -1704,7 +2058,7 @@ async function executePawSwap(r1, c1, r2, c2) {
     const scooped = await checkAndCollectPoops();
     if (scooped) {
       await runGravityAndCascades(2);
-      await postMoveChecks();
+      await postMoveChecks(false);
       return;
     }
 
@@ -1714,7 +2068,7 @@ async function executePawSwap(r1, c1, r2, c2) {
       await resolveClusters(clusters, 1, { r: r1, c: c1 }, { r: r2, c: c2 });
       await runGravityAndCascades(2);
     }
-    await postMoveChecks();
+    await postMoveChecks(false);
   } finally {
     game.isLocked = false;
     renderBoosterBar();
@@ -1730,10 +2084,10 @@ async function executeTargetedBooster(r, c) {
 
   // === ЛАПКА (свободный обмен любых 2 блоков) ===
   if (id === 'paw') {
-    if (tile.lockLevel > 0) {
+    if (isTileStatic(tile)) {
       audio.sfxInvalid();
       haptic('error');
-      showToast('Собака на привязи! Сначала сними ошейник или поводок.', 1600);
+      showToast('Этот блок нельзя двигать! Сначала убери препятствие.', 1600);
       return;
     }
 
@@ -1793,7 +2147,7 @@ async function executeTargetedBooster(r, c) {
       vfxBiteChomp(r, c);
       await sleep(170);
       toHit.add(keyOf(r, c));
-      if (!tile.isPoop && tile.lockLevel === 0 && tile.special && tile.special !== 'universal') {
+      if (!tile.isPoop && !isTileStatic(tile) && tile.special && tile.special !== 'universal') {
         actQueue.push({ r, c, special: tile.special, breed: tile.breed });
       }
     } else if (id === 'bomb') {
@@ -1808,7 +2162,7 @@ async function executeTargetedBooster(r, c) {
           const pk = keyOf(nr, nc);
           toHit.add(pk);
           const cell = game.grid[nr]?.[nc];
-          if (cell && !cell.isPoop && cell.lockLevel === 0 && cell.special && cell.special !== 'universal') {
+          if (cell && !cell.isPoop && !isTileStatic(cell) && cell.special && cell.special !== 'universal') {
             actQueue.push({ r: nr, c: nc, special: cell.special, breed: cell.breed });
           }
         }
@@ -1817,9 +2171,9 @@ async function executeTargetedBooster(r, c) {
     }
 
     await expandActivationQueue(actQueue, toHit);
-    await hitCoordinatesSet(toHit, 2);
+    await hitCoordinatesSet(toHit, 2, true);
     await runGravityAndCascades(2);
-    await postMoveChecks();
+    await postMoveChecks(false);
   } finally {
     game.isLocked = false;
     renderBoosterBar();
@@ -1837,6 +2191,10 @@ function continueAfterDefeat() {
   } else {
     audio.sfxInvalid();
     return;
+  }
+  if (!game.isDailyEvent && game.streakBeforeDefeat > 0) {
+    save.winStreak = game.streakBeforeDefeat;
+    game.streakBeforeDefeat = 0;
   }
   persistSave();
   game.movesLeft += 5;
@@ -1860,7 +2218,7 @@ function setCell(r, c, opts) {
   if (isVoid(r, c)) return;
   let t = game.grid[r][c];
   if (!t) {
-    t = { id: game.nextId++, r, c, breed: game.levelCfg.breeds[0], special: null, lockLevel: 0, isPoop: false, el: null };
+    t = { id: game.nextId++, r, c, breed: game.levelCfg.breeds[0], special: null, lockLevel: 0, isPoop: false, crateHp: 0, isBurr: false, el: null };
     game.grid[r][c] = t;
     createTileElement(t);
   }
@@ -1868,6 +2226,8 @@ function setCell(r, c, opts) {
   t.special = opts.special !== undefined ? opts.special : null;
   t.lockLevel = opts.lockLevel !== undefined ? opts.lockLevel : 0;
   t.isPoop = !!opts.isPoop;
+  t.crateHp = opts.crateHp || 0;
+  t.isBurr = !!opts.isBurr;
   updateTileVisual(t, true);
   reconcileLockGoals();
 }
@@ -1902,6 +2262,17 @@ function runTestScenario(type) {
   } else if (type === 'leash') {
     setCell(3, 3, { breed: b1, lockLevel: 2 });
     showToast('Поводок + Ошейник (2 удара)!', 2400);
+  } else if (type === 'mud') {
+    [[3,2],[3,3],[3,4]].forEach(([mr, mc]) => {
+      if (!isVoid(mr, mc)) { game.mudGrid[mr][mc] = 2; updateCellMudVisual(mr, mc); }
+    });
+    showToast('Двойные лужи в центре! Собирай собак на них, чтобы отмыть.', 2500);
+  } else if (type === 'crate') {
+    setCell(3, 3, { breed: null, crateHp: 2 });
+    showToast('Крепкий ящик (2 удара) в центре! Собирай ряды рядом с ним.', 2500);
+  } else if (type === 'burr') {
+    setCell(3, 3, { breed: null, isBurr: true });
+    showToast('Репейник в центре! Убери рядом, иначе он разрастётся!', 2500);
   } else if (type === 'poop_drop') {
     game.exitCols.add(3);
     renderPoopExitZone();
@@ -1917,6 +2288,10 @@ function runTestScenario(type) {
     updateEconomyUI();
     audio.sfxCoin();
     showToast('Добавлено +200 🪙 монет!', 1400);
+  } else if (type === 'add_streak') {
+    save.winStreak = Math.min(3, (save.winStreak || 0) + 1);
+    persistSave();
+    showToast(`🔥 Серия побед установлена на ×${save.winStreak}!`, 1600);
   } else if (type === 'shuffle') {
     game.isLocked = true;
     shuffleBoardAnimated(true).finally(() => {
@@ -1931,7 +2306,7 @@ function runTestScenario(type) {
   }
   reconcileLockGoals();
   updateHUD();
-  if (areAllGoalsComplete()) postMoveChecks();
+  if (areAllGoalsComplete()) postMoveChecks(false);
   audio.sfxSelect();
 }
 
@@ -2000,7 +2375,7 @@ tilesLayer.addEventListener('pointerup', () => {
     return;
   }
   const t = game.grid[r]?.[c];
-  if (!t || t.lockLevel > 0) { audio.sfxInvalid(); return; }
+  if (!t || isTileStatic(t)) { audio.sfxInvalid(); return; }
 
   if (!game.selected) {
     game.selected = { r, c };
@@ -2023,9 +2398,10 @@ tilesLayer.addEventListener('pointerup', () => {
 
 tilesLayer.addEventListener('pointercancel', () => { game.dragStart = null; });
 
-function startLevel(levelId) {
-  const cfg = LEVELS.find(l => l.id === levelId) || LEVELS[0];
+function startLevelConfig(cfg, isDaily = false, dailyDateKey = null) {
   game.levelCfg = cfg;
+  game.isDailyEvent = isDaily;
+  game.dailyDateKey = dailyDateKey;
   audio.unlock();
   if (save.music && !audio.musicTimer) audio.startMusic();
   modalResult.classList.remove('show'); modalHelp.classList.remove('show'); modalTest.classList.remove('show');
@@ -2033,6 +2409,8 @@ function startLevel(levelId) {
   document.getElementById('modal-exit-confirm').classList.remove('show');
   document.getElementById('modal-shop').classList.remove('show');
   document.getElementById('modal-quests').classList.remove('show');
+  const modalDaily = document.getElementById('modal-daily');
+  if (modalDaily) modalDaily.classList.remove('show');
   cancelActiveBooster();
   tutorialQueue.length = 0; activeTutorial = null;
   document.getElementById('tutorial-overlay').classList.remove('show', 'has-spot');
@@ -2041,6 +2419,9 @@ function startLevel(levelId) {
   game.movesLeft = cfg.moves;
   game.score = 0;
   game.progress = {};
+  game.burrClearedThisTurn = false;
+  game.movesUsedThisRun = 0;
+  game.streakBeforeDefeat = 0;
   game.selected = null;
   game.isLocked = false;
   game.isPlaying = true;
@@ -2056,13 +2437,35 @@ function startLevel(levelId) {
   setTimeout(() => triggerLevelOnboarding(), 280);
 }
 
+function startLevel(levelId) {
+  const cfg = LEVELS.find(l => l.id === levelId) || LEVELS[0];
+  startLevelConfig(cfg, false, null);
+}
+
+function startDailyEvent() {
+  if (typeof getDailyEventConfig !== 'function') return;
+  const dateKey = getTodayKey();
+  const cfg = getDailyEventConfig(dateKey);
+  startLevelConfig(cfg, true, dateKey);
+}
+
+function resetStreakIfAbandoning() {
+  if (!game.isDailyEvent && game.isPlaying && game.movesUsedThisRun > 0 && save.winStreak > 0) {
+    save.winStreak = 0;
+    persistSave();
+  }
+}
+
 function backToMenu() {
+  resetStreakIfAbandoning();
   game.isPlaying = false; clearHint();
   modalResult.classList.remove('show'); modalHelp.classList.remove('show'); modalTest.classList.remove('show');
   document.getElementById('modal-pause').classList.remove('show');
   document.getElementById('modal-exit-confirm').classList.remove('show');
   document.getElementById('modal-shop').classList.remove('show');
   document.getElementById('modal-quests').classList.remove('show');
+  const modalDaily = document.getElementById('modal-daily');
+  if (modalDaily) modalDaily.classList.remove('show');
   cancelActiveBooster();
   tutorialQueue.length = 0; activeTutorial = null;
   document.getElementById('tutorial-overlay').classList.remove('show', 'has-spot');
@@ -2076,12 +2479,20 @@ function backToMenu() {
 document.getElementById('btn-play-current').addEventListener('click', () => startLevel(Math.min(LEVELS.length, save.maxUnlocked)));
 document.getElementById('btn-pause').addEventListener('click', openPauseModal);
 document.getElementById('btn-pause-resume').addEventListener('click', closePauseModal);
-document.getElementById('btn-pause-restart').addEventListener('click', () => { closePauseModal(); startLevel(game.levelCfg.id); });
+document.getElementById('btn-pause-restart').addEventListener('click', () => {
+  closePauseModal();
+  resetStreakIfAbandoning();
+  if (game.isDailyEvent) startDailyEvent();
+  else startLevel(game.levelCfg.id);
+});
 document.getElementById('btn-pause-exit-ask').addEventListener('click', openExitConfirm);
 document.getElementById('btn-exit-cancel').addEventListener('click', () => closeExitConfirm(true));
 document.getElementById('btn-exit-confirm').addEventListener('click', () => { closeExitConfirm(false); backToMenu(); });
 document.getElementById('btn-tutorial-ok').addEventListener('click', () => { audio.sfxSelect(); showNextTutorial(); });
-document.getElementById('btn-modal-replay').addEventListener('click', () => startLevel(game.levelCfg.id));
+document.getElementById('btn-modal-replay').addEventListener('click', () => {
+  if (game.isDailyEvent) startDailyEvent();
+  else startLevel(game.levelCfg.id);
+});
 document.getElementById('btn-modal-next').addEventListener('click', () => startLevel(Math.min(LEVELS.length, game.levelCfg.id + 1)));
 document.getElementById('btn-modal-menu').addEventListener('click', backToMenu);
 document.getElementById('btn-hint').addEventListener('click', () => { if (!game.isLocked && game.isPlaying) { audio.sfxSelect(); showHint(); } });
@@ -2135,12 +2546,14 @@ document.getElementById('btn-pause-music').addEventListener('click', toggleMusic
 document.getElementById('btn-haptic').addEventListener('click', toggleHaptic);
 document.getElementById('btn-pause-haptic').addEventListener('click', toggleHaptic);
 
-// Shop, Quests, Booster Cancel & Continue After Defeat
+// Shop, Quests, Daily Event, Booster Cancel & Continue After Defeat
 document.getElementById('btn-menu-shop').addEventListener('click', () => openShopModal());
 document.getElementById('btn-menu-quests').addEventListener('click', () => openQuestsModal());
+document.getElementById('btn-menu-daily').addEventListener('click', () => openDailyModal('event'));
 document.getElementById('btn-pause-quests').addEventListener('click', () => { closePauseModal(); openQuestsModal(); });
 document.getElementById('btn-close-shop').addEventListener('click', closeShopModal);
 document.getElementById('btn-close-quests').addEventListener('click', closeQuestsModal);
+document.getElementById('btn-close-daily').addEventListener('click', closeDailyModal);
 document.getElementById('btn-cancel-booster').addEventListener('click', () => { cancelActiveBooster(); audio.sfxSelect(); });
 document.getElementById('btn-modal-continue').addEventListener('click', continueAfterDefeat);
 

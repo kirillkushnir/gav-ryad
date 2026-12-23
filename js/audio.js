@@ -26,9 +26,21 @@ const DEFAULT_QUEST_STATE = {
     combos_made: 0,
     locks_broken: 0,
     poops_cleaned: 0,
+    mud_cleaned: 0,
+    crates_broken: 0,
+    burrs_cleared: 0,
+    daily_won: 0,
     boosters_used: 0
   },
   claimedTier: {}
+};
+
+const DEFAULT_DAILY_STATE = {
+  completed: {},      // { "YYYY-MM-DD": stars }
+  eventStreak: 0,
+  lastEventDate: null,
+  loginDay: 0,        // 0..7 claimed step
+  lastLoginDate: null
 };
 
 function loadJSON(key, fallback) {
@@ -42,6 +54,7 @@ function loadJSON(key, fallback) {
 
 const storedBoosters = loadJSON('gav7_boosters', null);
 const storedQuests = loadJSON('gav7_quests', null);
+const storedDaily = loadJSON('gav7_daily', null);
 
 const save = {
   sfx: localStorage.getItem('gav7_sfx') !== '0',
@@ -49,6 +62,7 @@ const save = {
   haptic: localStorage.getItem('gav7_haptic') !== '0',
   bestScore: parseInt(localStorage.getItem('gav7_best') || '0', 10),
   maxUnlocked: parseInt(localStorage.getItem('gav7_unlocked') || '1', 10),
+  winStreak: parseInt(localStorage.getItem('gav7_streak') || '0', 10),
   stars: loadJSON('gav7_stars', {}),
   testUnlockAll: localStorage.getItem('gav7_test_all') === '1',
   seenTips: loadJSON('gav7_seen_tips', {}),
@@ -74,7 +88,10 @@ const save = {
   quests: {
     stats: Object.assign({}, DEFAULT_QUEST_STATE.stats, storedQuests?.stats || {}),
     claimedTier: Object.assign({}, storedQuests?.claimedTier || {})
-  }
+  },
+  daily: Object.assign({}, DEFAULT_DAILY_STATE, storedDaily || {}, {
+    completed: Object.assign({}, storedDaily?.completed || {})
+  })
 };
 
 function persistSave() {
@@ -83,6 +100,7 @@ function persistSave() {
   localStorage.setItem('gav7_haptic', save.haptic ? '1' : '0');
   localStorage.setItem('gav7_best', String(save.bestScore));
   localStorage.setItem('gav7_unlocked', String(save.maxUnlocked));
+  localStorage.setItem('gav7_streak', String(Math.max(0, save.winStreak || 0)));
   localStorage.setItem('gav7_stars', JSON.stringify(save.stars));
   localStorage.setItem('gav7_test_all', save.testUnlockAll ? '1' : '0');
   localStorage.setItem('gav7_seen_tips', JSON.stringify(save.seenTips));
@@ -90,6 +108,7 @@ function persistSave() {
   localStorage.setItem('gav7_coins', String(Math.max(0, save.coins || 0)));
   localStorage.setItem('gav7_boosters', JSON.stringify(save.boosters));
   localStorage.setItem('gav7_quests', JSON.stringify(save.quests));
+  localStorage.setItem('gav7_daily', JSON.stringify(save.daily));
 }
 
 function haptic(type = 'light') {
@@ -201,6 +220,11 @@ const audio = {
   sfxEvolve() { [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => this.tone(f, 0.25, 'triangle', 0.15, i * 0.045)); },
   sfxVictory() { [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5].forEach((f, i) => this.tone(f, 0.32, 'triangle', 0.18, [0,0.1,0.2,0.32,0.46,0.58][i])); },
   sfxDefeat() { [392, 349.23, 329.63, 261.63].forEach((f, i) => this.tone(f, 0.26, 'sine', 0.15, i * 0.14)); },
+  sfxSplash() { this.tone(420, 0.08, 'sine', 0.12, 0); this.tone(680, 0.12, 'sine', 0.13, 0.04); this.tone(920, 0.14, 'triangle', 0.09, 0.08); },
+  sfxCrateBreak() { this.tone(180, 0.09, 'square', 0.14, 0); this.tone(125, 0.12, 'triangle', 0.18, 0.03); this.tone(290, 0.07, 'sawtooth', 0.09, 0.05); },
+  sfxBurrCut() { this.tone(540, 0.06, 'sawtooth', 0.1, 0); this.tone(820, 0.1, 'triangle', 0.13, 0.04); },
+  sfxBurrSpread() { this.tone(240, 0.09, 'sawtooth', 0.12, 0); this.tone(185, 0.13, 'triangle', 0.14, 0.06); },
+  sfxStreak() { [523.25, 659.25, 783.99, 1046.5, 1318.51].forEach((f, i) => this.tone(f, 0.2, 'triangle', 0.14, i * 0.05)); },
 
   /* --- Инструменты фонового сока-грува --- */
   playKick(now, vol = 0.085) {

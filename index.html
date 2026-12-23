@@ -70,7 +70,7 @@
         <div class="glossy-pill stat-card">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="#fbbf24" stroke="#d97706" stroke-width="1.2"><path d="M12 2.5l2.9 5.88 6.5.94-4.7 4.58 1.11 6.47L12 17.32l-5.81 3.05 1.11-6.47-4.7-4.58 6.5-.94L12 2.5z"/></svg>
           <div>
-            <div class="stat-val" id="stat-stars">0 / 120</div>
+            <div class="stat-val" id="stat-stars">0 / 210</div>
             <div class="stat-lbl">ЗВЁЗДЫ</div>
           </div>
         </div>
@@ -91,15 +91,19 @@
       </div>
 
       <div class="economy-actions-row">
-        <button id="btn-menu-shop" class="economy-pill-btn glossy-pill">🛒 Магазин бустеров</button>
+        <button id="btn-menu-shop" class="economy-pill-btn glossy-pill">🛒 Магазин</button>
         <button id="btn-menu-quests" class="economy-pill-btn glossy-pill">
           🎯 Задания
           <span class="notif-badge" id="quests-badge"></span>
         </button>
+        <button id="btn-menu-daily" class="economy-pill-btn glossy-pill daily-event-pill">
+          📅 День
+          <span class="notif-badge" id="daily-badge"></span>
+        </button>
       </div>
 
       <div class="unlock-bar">
-        <button id="btn-unlock-all" class="unlock-pill">🔓 Тест: все 40 уровней</button>
+        <button id="btn-unlock-all" class="unlock-pill">🔓 Тест: все 70 уровней</button>
         <button id="btn-menu-help" class="unlock-pill">📖 Породы и правила</button>
       </div>
 
@@ -117,6 +121,9 @@
         <button class="chapter-tab" data-ch="3">Гл. 3<br/>20–25</button>
         <button class="chapter-tab" data-ch="4">Гл. 4<br/>26–30</button>
         <button class="chapter-tab" data-ch="5">Гл. 5<br/>31–40</button>
+        <button class="chapter-tab" data-ch="6">Гл. 6<br/>41–50</button>
+        <button class="chapter-tab" data-ch="7">Гл. 7<br/>51–60</button>
+        <button class="chapter-tab" data-ch="8">Гл. 8<br/>61–70</button>
       </div>
 
       <div class="chapter-header-banner" id="chapter-banner">
@@ -126,6 +133,7 @@
 
       <div class="levels-scroll" id="levels-scroll"></div>
 
+      <div class="win-streak-pill" id="win-streak-pill"></div>
       <button id="btn-play-current" class="btn-emerald">ИГРАТЬ УРОВЕНЬ 1</button>
     </section>
 
@@ -282,7 +290,7 @@
     <div class="modal-overlay" id="modal-help">
       <div class="modal-card">
         <h2 class="modal-title">Энциклопедия ГАВ-РЯД</h2>
-        <p class="modal-sub">8 пород с эволюциями и все механики 40 уровней</p>
+        <p class="modal-sub">8 пород с эволюциями и все механики 70 уровней</p>
         <div class="evo-section-title">8 пар эволюции пород</div>
         <div class="evo-list" id="help-evo-list"></div>
         <div class="evo-section-title">Спецфишки и комбо</div>
@@ -301,10 +309,19 @@
           <div class="help-item"><strong>🌀 Телепорты (с 11 ур.):</strong> Переносят собак, бонусы и какашки через деревянный забор.</div>
           <div class="help-item"><strong>⛓️ Поводок + Ошейник (с 20 ур.):</strong> Двойная защита — сначала рвётся поводок, затем снимается ошейник.</div>
           <div class="help-item"><strong>💩 Уборка в пакетик (с 26 ур.):</strong> Доведи какашку до самого низа, чтобы рука с пакетиком убрала её! Взрывы её не уничтожают.</div>
+          <div class="help-item"><strong>💧 Грязевые лужи (с 41 ур.):</strong> Подложка под собаками. Собирай ряды или взрывай спецфишки на луже, чтобы отмыть газон (двойные лужи — за 2 раза).</div>
+          <div class="help-item"><strong>📦 Ящики с лакомством (с 51 ур.):</strong> Разбиваются соседними совпадениями или взрывами. Крепкие ящики с уголками требуют 2 удара!</div>
+          <div class="help-item"><strong>🌿 Репейник (с 61 ур.):</strong> Убирается соседним совпадением или взрывом. Если за ход не задеть ни одного репейника — он разрастётся на соседнюю клетку!</div>
+        </div>
+        <div class="evo-section-title">Серия побед и Событие дня</div>
+        <div class="help-list">
+          <div class="help-item"><strong>🔥 Серия побед:</strong> Побеждай подряд и стартуй со спецфишками на поле (×1 🚀, ×2 🚀+💥, ×3+ 🚀+💥+🌈)!</div>
+          <div class="help-item"><strong>📅 Прогулка дня:</strong> Каждый день — новый уникальный уровень с сундуком монет, бустером и бонусом за серию дней!</div>
+          <div class="help-item"><strong>🎁 Календарь лакомств:</strong> Заходи каждый день и забирай награды 7-дневной ленты!</div>
         </div>
         <div class="evo-section-title">Бустеры (не тратят ходы!)</div>
         <div class="help-list">
-          <div class="help-item"><strong> Зубы (Кусь!)::</strong> Убирает 1 любую собаку или перегрызает 1 слой ошейника/поводка.</div>
+          <div class="help-item"><strong>Зубы (Кусь!):</strong> Убирает 1 любую собаку или наносит 1 удар по ошейнику, поводку, ящику или репейнику.</div>
           <div class="help-item"><strong>💣 Альфа-бомба:</strong> Взрывает квадрат 3×3 в выбранной точке поля.</div>
           <div class="help-item"><strong>🐾 Лапка:</strong> Меняет местами любые 2 свободных блока на поле (даже в разных концах!).</div>
           <div class="help-item"><strong>⏱️ +5 ходов:</strong> Даёт 5 дополнительных ходов прямо в уровне или после проигрыша.</div>
@@ -327,7 +344,11 @@
           <button class="test-action-btn" data-test="uni_rv"><span>Универсальная + Верт. ракета</span><span>🌈▲▼</span></button>
           <button class="test-action-btn" data-test="collar"><span>Поставить Ошейник в центр</span><span>🔴</span></button>
           <button class="test-action-btn" data-test="leash"><span>Поставить Поводок + Ошейник</span><span>⛓️</span></button>
+          <button class="test-action-btn" data-test="mud"><span>Поставить Грязевые лужи (×2)</span><span>💧</span></button>
+          <button class="test-action-btn" data-test="crate"><span>Поставить Крепкий ящик (2 HP)</span><span>📦</span></button>
+          <button class="test-action-btn" data-test="burr"><span>Поставить Репейник в центр</span><span>🌿</span></button>
           <button class="test-action-btn" data-test="poop_drop"><span>Поставить Какашку у выхода</span><span>💩🛍️</span></button>
+          <button class="test-action-btn" data-test="add_streak"><span>Увеличить Серию побед (+1)</span><span>🔥</span></button>
           <button class="test-action-btn" data-test="add_moves"><span>Добавить +10 ходов</span><span>➕10</span></button>
           <button class="test-action-btn" data-test="add_coins"><span>Добавить +200 монет</span><span>🪙</span></button>
           <button class="test-action-btn" data-test="shuffle"><span>Анимация перемешивания</span><span>🔄</span></button>
@@ -368,6 +389,32 @@
       </div>
     </div>
 
+    <!-- ==================== 11. DAILY EVENT & 7-DAY CALENDAR MODAL ==================== -->
+    <div class="modal-overlay" id="modal-daily">
+      <div class="modal-card">
+        <h2 class="modal-title">📅 События дня</h2>
+        <div class="daily-tabs">
+          <button class="daily-tab-btn active" data-dtab="event">🐾 Прогулка дня</button>
+          <button class="daily-tab-btn" data-dtab="calendar">
+            🎁 Календарь
+            <span class="notif-badge inline" id="daily-gift-tab-dot">!</span>
+          </button>
+        </div>
+
+        <div id="daily-pane-event">
+          <div class="daily-event-card" id="daily-event-card"></div>
+        </div>
+
+        <div id="daily-pane-calendar" style="display:none">
+          <p class="modal-sub" style="margin-bottom:8px">Заходи каждый день и собирай подарки для стаи!</p>
+          <div class="daily-calendar-grid" id="daily-calendar-grid"></div>
+          <button id="btn-claim-login-gift" class="btn-emerald" style="font-size:15.5px;padding:11px;margin-top:8px">🎁 Забрать подарок!</button>
+        </div>
+
+        <button id="btn-close-daily" class="btn-white-3d" style="margin-top:8px">Закрыть</button>
+      </div>
+    </div>
+
     <!-- ==================== 8. FIRST-TIME ONBOARDING OVERLAY ==================== -->
     <div class="tutorial-overlay" id="tutorial-overlay">
       <div class="tutorial-spotlight" id="tutorial-spotlight"></div>
@@ -386,6 +433,7 @@
   <script src="js/levels.js"></script>
   <script src="js/audio.js"></script>
   <script src="js/economy.js"></script>
+  <script src="js/daily.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/game.js"></script>
 </body>

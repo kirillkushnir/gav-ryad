@@ -149,6 +149,58 @@ const QUEST_DEFS = [
     ],
     repeatStep: 8,
     repeatRewards: ['paw', 'bite', 'bomb', 'moves']
+  },
+  {
+    id: 'mud_cleaned',
+    icon: '💧',
+    metric: 'mud_cleaned',
+    titleFn: (goal) => `Отмой ${goal} луж`,
+    tiers: [
+      { goal: 12, booster: 'paw',  qty: 1, coins: 55 },
+      { goal: 35, booster: 'bomb', qty: 1, coins: 90 },
+      { goal: 75, booster: 'moves', qty: 2, coins: 130 }
+    ],
+    repeatStep: 40,
+    repeatRewards: ['paw', 'bomb', 'bite', 'moves']
+  },
+  {
+    id: 'crates_broken',
+    icon: '📦',
+    metric: 'crates_broken',
+    titleFn: (goal) => `Разбей ${goal} ящиков`,
+    tiers: [
+      { goal: 8,  booster: 'bite', qty: 1, coins: 55 },
+      { goal: 24, booster: 'bomb', qty: 2, coins: 95 },
+      { goal: 50, booster: 'paw',  qty: 2, coins: 140 }
+    ],
+    repeatStep: 30,
+    repeatRewards: ['bomb', 'bite', 'paw', 'moves']
+  },
+  {
+    id: 'burrs_cleared',
+    icon: '🌿',
+    metric: 'burrs_cleared',
+    titleFn: (goal) => `Вырви ${goal} репейников`,
+    tiers: [
+      { goal: 6,  booster: 'bite',  qty: 2, coins: 65 },
+      { goal: 18, booster: 'bomb',  qty: 2, coins: 110 },
+      { goal: 36, booster: 'moves', qty: 2, coins: 150 }
+    ],
+    repeatStep: 20,
+    repeatRewards: ['bite', 'bomb', 'moves', 'paw']
+  },
+  {
+    id: 'daily_won',
+    icon: '📅',
+    metric: 'daily_won',
+    titleFn: (goal) => `Пройди ${goal} событий дня`,
+    tiers: [
+      { goal: 1, booster: 'paw',  qty: 1, coins: 70 },
+      { goal: 3, booster: 'bomb', qty: 2, coins: 120 },
+      { goal: 7, booster: 'moves', qty: 2, coins: 200 }
+    ],
+    repeatStep: 4,
+    repeatRewards: ['bomb', 'paw', 'moves', 'bite']
   }
 ];
 
