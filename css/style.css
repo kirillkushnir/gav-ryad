@@ -2757,44 +2757,50 @@ body.theme-glass .quest-item.ready {
 .mech-tag.crate { background: #ffedd5; color: #c2410c; border-color: #fdba74; }
 .mech-tag.burr  { background: #ecfccb; color: #3f6212; border-color: #bef264; }
 
-/* Mud Puddle Underlay on Board Slots */
+/* Mud Puddle Layer (Background Glow + Foreground Splatter Frame above Tiles) */
 .cell-slot.mud-1 {
   background: radial-gradient(circle at 50% 50%, #a16207 0%, #854d0e 65%, #713f12 100%);
-  box-shadow: inset 0 0 0 2.5px #fbbf24, inset 0 2px 6px rgba(69, 26, 3, 0.6);
+  box-shadow: inset 0 0 0 2.5px #fbbf24;
 }
-.cell-slot.mud-1::before {
-  content: '';
+.cell-slot.mud-2 {
+  background: radial-gradient(circle at 50% 50%, #78350f 0%, #451a03 80%);
+  box-shadow: inset 0 0 0 3px #f59e0b, 0 0 8px rgba(180, 83, 9, 0.55);
+}
+
+.mud-overlay-layer {
   position: absolute;
   inset: 3px;
-  border-radius: 18%;
-  border: 1.5px dashed rgba(254, 243, 199, 0.65);
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  grid-template-rows: repeat(7, 1fr);
+  gap: 2px;
+  pointer-events: none;
+  z-index: 8;
+}
+
+.mud-cell-overlay {
+  position: relative;
+  width: 100%;
+  height: 100%;
   pointer-events: none;
 }
 
-.cell-slot.mud-2 {
-  background: radial-gradient(circle at 50% 50%, #78350f 0%, #451a03 80%);
-  box-shadow: inset 0 0 0 3px #f59e0b, inset 0 2px 8px rgba(0, 0, 0, 0.72), 0 0 8px rgba(180, 83, 9, 0.55);
-}
-.cell-slot.mud-2::before {
-  content: '×2';
+.mud-cell-overlay .mud-overlay-svg {
   position: absolute;
-  right: 2px;
-  bottom: 1px;
-  font-size: 9px;
-  font-weight: 900;
-  color: #fde68a;
-  text-shadow: 0 1px 2px #000;
-  z-index: 3;
-  pointer-events: none;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  filter: drop-shadow(0 1.5px 2px rgba(45, 16, 2, 0.55));
 }
 
 body.theme-glass .cell-slot.mud-1 {
   background: radial-gradient(circle at 50% 50%, rgba(180, 83, 9, 0.68), rgba(120, 53, 15, 0.72));
-  box-shadow: inset 0 0 0 2px rgba(253, 224, 71, 0.85), 0 2px 8px rgba(120, 53, 15, 0.25);
+  box-shadow: inset 0 0 0 2px rgba(253, 224, 71, 0.85);
 }
 body.theme-glass .cell-slot.mud-2 {
   background: radial-gradient(circle at 50% 50%, rgba(120, 53, 15, 0.88), rgba(69, 26, 3, 0.92));
-  box-shadow: inset 0 0 0 2.5px rgba(251, 191, 36, 0.95), 0 3px 10px rgba(69, 26, 3, 0.45);
+  box-shadow: inset 0 0 0 2.5px rgba(251, 191, 36, 0.95);
 }
 
 /* Dog Treat Crates (1 HP & 2 HP) */

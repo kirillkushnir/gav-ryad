@@ -76,10 +76,17 @@ function countMudLayersOnBoard() {
 
 function updateCellMudVisual(r, c) {
   const slot = game.cellSlots[r]?.[c];
-  if (!slot) return;
   const lvl = game.mudGrid[r]?.[c] || 0;
-  slot.classList.toggle('mud-1', lvl === 1);
-  slot.classList.toggle('mud-2', lvl >= 2);
+  if (slot) {
+    slot.classList.toggle('mud-1', lvl === 1);
+    slot.classList.toggle('mud-2', lvl >= 2);
+  }
+  const ov = game.mudOverlays?.[r]?.[c];
+  if (ov) {
+    ov.classList.toggle('mud-1', lvl === 1);
+    ov.classList.toggle('mud-2', lvl >= 2);
+    ov.innerHTML = lvl >= 2 ? MUD_OVERLAY_2_SVG : lvl === 1 ? MUD_OVERLAY_1_SVG : '';
+  }
 }
 
 function washMudAt(r, c) {
@@ -288,10 +295,13 @@ function buildLevelBoard() {
   (cfg.mud || []).forEach(([r, c]) => { if (!isVoid(r, c)) game.mudGrid[r][c] = 1; });
   (cfg.mud2 || []).forEach(([r, c]) => { if (!isVoid(r, c)) game.mudGrid[r][c] = 2; });
 
-  // Render 7x7 background slots, voids, mud underlays & portals
+  // Render 7x7 background slots, voids, mud overlays & portals
   const gridBg = document.getElementById('board-grid-bg');
   gridBg.innerHTML = '';
+  const mudLayer = document.getElementById('mud-overlay-layer');
+  if (mudLayer) mudLayer.innerHTML = '';
   game.cellSlots = Array.from({ length: GRID_SIZE }, () => Array(GRID_SIZE).fill(null));
+  game.mudOverlays = Array.from({ length: GRID_SIZE }, () => Array(GRID_SIZE).fill(null));
   for (let r = 0; r < GRID_SIZE; r++) {
     for (let c = 0; c < GRID_SIZE; c++) {
       const k = keyOf(r, c);
@@ -308,6 +318,15 @@ function buildLevelBoard() {
       }
       game.cellSlots[r][c] = slot;
       gridBg.appendChild(slot);
+
+      if (mudLayer) {
+        const ov = document.createElement('div');
+        ov.className = `mud-cell-overlay ${mudLvl === 1 ? 'mud-1' : mudLvl >= 2 ? 'mud-2' : ''}`;
+        if (mudLvl >= 2) ov.innerHTML = MUD_OVERLAY_2_SVG;
+        else if (mudLvl === 1) ov.innerHTML = MUD_OVERLAY_1_SVG;
+        game.mudOverlays[r][c] = ov;
+        mudLayer.appendChild(ov);
+      }
     }
   }
 
