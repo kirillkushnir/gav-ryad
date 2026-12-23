@@ -103,6 +103,7 @@ function renderChapterLevels(chNum) {
   });
 
   const ch = CHAPTERS[chNum];
+  if (!ch) return;
   document.getElementById('chapter-banner').innerHTML = `<span>${ch.name}</span><span>Ур. ${ch.range[0]}–${ch.range[1]}</span>`;
 
   const list = document.getElementById('levels-scroll');

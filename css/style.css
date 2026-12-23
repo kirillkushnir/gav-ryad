@@ -2839,6 +2839,7 @@ body.theme-glass .tile.burr-tile .tile-inner {
 .economy-pill-btn {
   padding: 8px 4px;
   font-size: 11.5px;
+  white-space: nowrap;
 }
 
 .economy-pill-btn.daily-event-pill {

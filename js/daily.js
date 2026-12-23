@@ -434,7 +434,7 @@ function renderDailyModal() {
   }
 }
 
-document.addEventListener('DOMContentLoaded', () => {
+function bindDailyModalControls() {
   document.querySelectorAll('.daily-tab-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       dailyModalTab = btn.dataset.dtab;
@@ -446,4 +446,10 @@ document.addEventListener('DOMContentLoaded', () => {
   if (claimBtn) {
     claimBtn.addEventListener('click', () => claimLoginReward());
   }
-});
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', bindDailyModalControls);
+} else {
+  bindDailyModalControls();
+}
